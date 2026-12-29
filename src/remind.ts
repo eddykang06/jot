@@ -15,19 +15,21 @@ export function localClock(now: number, tz: string): { date: string; minutes: nu
 const WINDOW_MIN = 180;
 
 /**
- * Returns the local date to record when this device's evening push is due: the review time has
+ * Returns the local date to record when a push at `time` (HH:MM, device zone) is due: the time has
  * passed today, no more than 3 hours ago (a late cron still sends; a day-old one does not), and
  * it was not sent yet today. Null otherwise.
  */
-export function reviewDue(d: ReviewDevice, now: number): string | null {
-  let tz = d.tz;
+export function dueDate(tz: string, time: string, last: string | null, now: number): string | null {
   try { localClock(now, tz); } catch { tz = "UTC"; }
   const { date, minutes } = localClock(now, tz);
-  const [h, m] = d.review_time.split(":").map(Number);
+  const [h, m] = time.split(":").map(Number);
   const at = h * 60 + m;
   if (minutes < at || minutes >= at + WINDOW_MIN) return null;
-  return d.last_review_date === date ? null : date;
+  return last === date ? null : date;
 }
+
+export const reviewDue = (d: ReviewDevice, now: number): string | null =>
+  dueDate(d.tz, d.review_time, d.last_review_date, now);
 
 export function reviewBody(tonight: number, due: number): string {
   const parts: string[] = [];

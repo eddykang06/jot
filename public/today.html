@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Today</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wide">
+  <h1 id="date">Today</h1>
+  <p class="streak" id="streak"></p>
+  <div class="week" id="week"></div>
+  <p id="status" role="status"></p>
+  <div class="today">
+    <section>
+      <h2>Routine</h2>
+      <ul id="routine"></ul>
+    </section>
+    <section>
+      <h2>Highlights</h2>
+      <ul id="highlights"></ul>
+    </section>
+  </div>
+  <footer><a href="/">Dump</a><a href="/today">Today</a><a href="/setup">Setup</a></footer>
+</main>
+<script src="/today.js" type="module"></script>
+</body>
+</html>

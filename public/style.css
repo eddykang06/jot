@@ -25,3 +25,19 @@ ol li { border:0; padding:6px 0; }
 input { width:100%; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:10px; padding:10px; }
 details { margin:12px 0; border-top:1px solid var(--line); padding-top:8px; } summary { font-weight:600; cursor:pointer; }
 footer a { text-decoration:none; }
+main.wide { max-width: 960px; }
+.today { display: grid; gap: 0 32px; }
+@media (min-width: 800px) { .today { grid-template-columns: 340px 1fr; align-items: start; } }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.streak { color: var(--mut); font-size: 14px; margin: 0 0 8px; }
+.week { display: flex; gap: 6px; margin: 0; }
+.week span { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; color: var(--mut); }
+.week span.done { background: var(--acc); border-color: var(--acc); color: #fff; }
+.check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.check input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--acc); }
+.check b { font-weight: 500; }
+.check.done b { color: var(--mut); text-decoration: line-through; }
+.check small { display: block; }
+.hl small { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+.hl a { display: block; font-weight: 500; text-decoration: none; }
+.hl p { margin: 2px 0 0; color: var(--mut); font-size: 14px; }

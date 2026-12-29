@@ -1,6 +1,26 @@
-# quick-dump
+<h1 align="center">quick-dump</h1>
 
-Where your random ideas go. Save a thought or screenshot in about two taps or keys, then get one evening push with what is still open.
+<p align="center">
+  <a href="https://quick-dump.qd-964695.workers.dev"
+    ><img
+      alt="Live app"
+      src="https://img.shields.io/badge/live%20app-open-F38020?style=flat-square"
+  /></a>
+  <a href="https://workers.cloudflare.com"
+    ><img
+      alt="Cloudflare Workers"
+      src="https://img.shields.io/badge/Cloudflare%20Workers-serverless-F38020?style=flat-square"
+  /></a>
+  <a href="https://eddykang.com"
+    ><img
+      alt="Website"
+      src="https://img.shields.io/badge/web-eddykang.com-555?style=flat-square"
+  /></a>
+</p>
+
+<h3 align="center">Where your random ideas go.</h3>
+
+Save a thought or screenshot in about two taps or keys, then get one evening push with what is still open.
 
 ```
 iPhone, Android ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)

@@ -20,33 +20,33 @@
     <p>Device key <code id="key"></code> <button class="link" data-copy="key">Copy</button></p>
     <p><a href="/">Open Dump</a></p>
 
-    <h2>iPhone</h2>
+    <details><summary>iPhone</summary>
     <ol>
       <li>Open the address in Safari, tap Share, then Add to Home Screen. Open Dump from the Home Screen: it asks for the device key, so paste the key shown above. Then tap Turn on reminders (needs iOS 16.4 or later).</li>
       <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. If it has a value, Show Result; otherwise Show Notification "Dumped".</li>
       <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. Then the same error check as above.</li>
       <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs Dump, Triple Tap runs Dump a thought. Or set the Action button to Dump a thought.</li>
-    </ol>
+    </ol></details>
 
-    <h2>Android</h2>
+    <details><summary>Android</summary>
     <ol>
-      <li>Open this page in Chrome, menu, Install app. Open Dump and tap Turn on reminders.</li>
+      <li>Open the address in Chrome, menu, Install app. Open Dump and tap Turn on reminders.</li>
       <li>In any app, Share, then Dump, saves the shared text or link. For a screenshot, open Dump and tap + Screenshot.</li>
-    </ol>
+    </ol></details>
 
-    <h2>Windows</h2>
+    <details><summary>Windows</summary>
     <ol>
       <li>Open the address in Chrome or Edge, menu, Install page as app.</li>
       <li>Right-click the new Dump shortcut, Properties, set Shortcut key to Ctrl+Alt+D. Pressing it focuses the one Dump window with the box ready.</li>
       <li>Paste a screenshot (Win+Shift+S, then Ctrl+V) or type and press Enter.</li>
-    </ol>
+    </ol></details>
 
-    <h2>Mac</h2>
+    <details><summary>Mac</summary>
     <ol>
-      <li>Chrome: open the address, menu, Cast, save and share, Install page as app. Safari: File, Add to Dock. Open it once and turn on reminders.</li>
+      <li>Chrome: open the address, menu, Cast, save and share, Install page as app. Safari: open the address, then File, Add to Dock. Open it once and turn on reminders.</li>
       <li>For a hotkey: Shortcuts app, new shortcut with the action Open App set to Dump, then in its details choose Add Keyboard Shortcut (for example Ctrl+Option+D).</li>
       <li>Paste a screenshot (Cmd+Ctrl+Shift+4, then Cmd+V) or type and press Enter.</li>
-    </ol>
+    </ol></details>
   </div>
 </main>
 <script type="module">

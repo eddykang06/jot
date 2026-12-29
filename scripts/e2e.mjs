@@ -33,7 +33,7 @@ try {
   }
   const post = (path, body, headers = {}) => fetch(BASE + path, { method: "POST", body, headers });
 
-  // The setup page must load directly, not redirect (a loop here once blocked every device).
+  // The setup page must load directly, not redirect.
   const page = await fetch(BASE + "/setup", { redirect: "manual" });
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Dump setup/);

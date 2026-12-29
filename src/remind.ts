@@ -1,3 +1,5 @@
+import { DAY, isBackTonight, type Rung } from "./ladder";
+
 export interface ReviewDevice { tz: string; review_time: string; last_review_date: string | null }
 
 /** Local calendar date and minutes-since-midnight in an IANA zone. */
@@ -32,4 +34,12 @@ export function reviewBody(tonight: number, due: number): string {
   if (tonight) parts.push(`${tonight} to look at`);
   if (due) parts.push(`${due} back from Later`);
   return parts.join(", ");
+}
+
+/** Today's open dumps (new in the last 24 hours) and ladder dumps that came due. */
+export function reviewCounts(open: (Rung & { created_at: number })[], now: number): { tonight: number; due: number } {
+  return {
+    tonight: open.filter((d) => d.rung === 0 && d.created_at > now - DAY).length,
+    due: open.filter((d) => d.rung > 0 && isBackTonight(d, now)).length,
+  };
 }

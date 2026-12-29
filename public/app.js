@@ -59,14 +59,9 @@ document.addEventListener("drop", (e) => {
   if (f) save({ text: box.value, image: f });
 });
 
-function render(ul, dumps, empty) {
+function render(ul, dumps) {
   ul.replaceChildren();
-  if (!dumps.length) {
-    const li = document.createElement("li");
-    li.className = "empty"; li.textContent = empty;
-    ul.append(li);
-    return;
-  }
+  ul.parentElement.hidden = !dumps.length;
   for (const d of dumps) {
     const li = document.createElement("li");
     if (d.has_image) {
@@ -94,21 +89,40 @@ async function load() {
   const res = await api("/api/dumps");
   if (res.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return; }
   const { tonight, later } = await res.json();
-  render($("tonight"), tonight, "Nothing waiting.");
-  render($("later"), later, "Nothing parked.");
+  render($("tonight"), tonight);
+  render($("later"), later);
 }
 
-$("notify").onclick = async () => {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return say("Push needs the home-screen app on iPhone (iOS 16.4+).");
-  if (await Notification.requestPermission() !== "granted") return say("Notifications are blocked.");
-  const reg = await navigator.serviceWorker.ready;
-  const cfg = await (await api("/api/config")).json();
-  const raw = atob(cfg.vapid.replace(/-/g, "+").replace(/_/g, "/"));
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
-  await api("/api/push", { method: "POST", body: JSON.stringify(sub) });
-  await api("/api/me", { method: "POST", body: JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
-  say(`Reminders on: one push at ${cfg.review_time} (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`);
+const notify = $("notify");
+const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const showOn = (time) => { notify.replaceWith(Object.assign(document.createElement("span"), { textContent: `Reminders at ${time}` })); };
+
+notify.onclick = async () => {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("Push needs the home-screen app on iPhone (iOS 16.4+).");
+    if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked.");
+    const reg = await navigator.serviceWorker.ready;
+    const res = await api("/api/config");
+    if (!res.ok) throw new Error("Could not load reminder settings.");
+    const cfg = await res.json();
+    const raw = atob(cfg.vapid.replace(/-/g, "+").replace(/_/g, "/"));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    const saved = await api("/api/push", { method: "POST", body: JSON.stringify(sub) });
+    if (!saved.ok) throw new Error("Could not save the subscription.");
+    await api("/api/me", { method: "POST", body: JSON.stringify({ tz: tzName }) });
+    showOn(cfg.review_time);
+  } catch (e) {
+    console.error(e);
+    say(`Reminders not on: ${e.message}`);
+  }
 };
+
+// Show the state that applies now: a device that already subscribed sees its review time.
+navigator.serviceWorker?.ready.then(async (reg) => {
+  if (!(await reg.pushManager?.getSubscription())) return;
+  const res = await api("/api/config");
+  if (res.ok) showOn((await res.json()).review_time);
+});
 
 // Android share sheet: text shared to the installed app arrives as query parameters.
 const shared = new URLSearchParams(location.search);

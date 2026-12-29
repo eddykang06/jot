@@ -31,6 +31,7 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
 Needs Node 22 and a free Cloudflare account. Nothing secret lives in this repo.
 
 ```sh
+git clone https://github.com/eddykang06/quick-dump && cd quick-dump
 npm install
 npx wrangler login                      # or set CLOUDFLARE_API_TOKEN
 npm run keys | npx wrangler secret put VAPID_JWK

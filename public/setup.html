@@ -10,6 +10,11 @@
 <main>
   <h1>Dump setup</h1>
   <p id="msg"></p>
+  <form id="enter" hidden>
+    <p>Already set up on another browser? Paste this device's key.</p>
+    <input id="pasted" autocomplete="off" required>
+    <div class="row"><button class="primary" type="submit">Use key</button></div>
+  </form>
   <div id="steps" hidden>
     <p>Address <code id="addr"></code> <button class="link" data-copy="addr">Copy</button></p>
     <p>Device key <code id="key"></code> <button class="link" data-copy="key">Copy</button></p>
@@ -17,9 +22,9 @@
 
     <h2>iPhone</h2>
     <ol>
-      <li>Open this page in Safari, tap Share, then Add to Home Screen. Open Dump from the home screen and tap Turn on reminders (needs iOS 16.4 or later).</li>
-      <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: If Shortcut Input has any value, use it, otherwise Take Screenshot. Then Resize Image to width 1600, then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Add Show Notification "Dumped".</li>
-      <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text.</li>
+      <li>Open the address in Safari, tap Share, then Add to Home Screen. Open Dump from the Home Screen: it asks for the device key, so paste the key shown above. Then tap Turn on reminders (needs iOS 16.4 or later).</li>
+      <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. If it has a value, Show Result; otherwise Show Notification "Dumped".</li>
+      <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. Then the same error check as above.</li>
       <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs Dump, Triple Tap runs Dump a thought. Or set the Action button to Dump a thought.</li>
     </ol>
 
@@ -62,7 +67,19 @@ if (key) {
   document.getElementById("key").textContent = key;
   document.getElementById("steps").hidden = false;
   msg.textContent = "";
-} else if (!msg.textContent) msg.textContent = "Open the one-time setup link to register this device.";
+} else {
+  // iOS keeps a Home Screen app's storage apart from Safari's, so the installed app takes the key by paste.
+  document.getElementById("enter").hidden = false;
+  if (!msg.textContent) msg.textContent = "Open the one-time setup link to register this device.";
+}
+document.getElementById("enter").onsubmit = async (e) => {
+  e.preventDefault();
+  const k = document.getElementById("pasted").value.trim();
+  const ok = (await fetch("/api/config", { headers: { Authorization: `Bearer ${k}` } })).ok;
+  if (!ok) { msg.textContent = "That key was not accepted."; return; }
+  localStorage.setItem("qd-key", k);
+  location.href = "/";
+};
 document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)));
 </script>
 </body>

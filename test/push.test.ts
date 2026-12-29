@@ -47,7 +47,9 @@ describe("web push", () => {
     expect(JSON.parse(Buffer.from(unb64u(claims)).toString())).toEqual({
       aud: "https://fcm.googleapis.com", exp: 1_800_000_000 + 43200, sub: "mailto:me@example.com",
     });
-    const pub = createPublicKey({ key: { kty: "EC", crv: "P-256", ...JSON.parse(jwk) , d: undefined }, format: "jwk" });
+    // The push service only has k from the header, so verify with that raw uncompressed point.
+    const raw = Buffer.from(unb64u(k));
+    const pub = createPublicKey({ key: { kty: "EC", crv: "P-256", x: b64u(raw.subarray(1, 33)), y: b64u(raw.subarray(33)) }, format: "jwk" });
     const ok = createVerify("SHA256").update(`${head}.${claims}`).verify({ key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(unb64u(sig)));
     expect(ok).toBe(true);
   });

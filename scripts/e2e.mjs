@@ -2,16 +2,19 @@
 import { spawn, execSync } from "node:child_process";
 import { createServer } from "node:http";
 import { webcrypto as c, createECDH, hkdfSync, createDecipheriv, randomBytes } from "node:crypto";
-import { writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
-writeFileSync(".dev.vars", `ADMIN_TOKEN=${ADMIN}\nVAPID_JWK=${jwk}\nVAPID_SUBJECT=mailto:test@example.com\n`);
-rmSync(".wrangler/state", { recursive: true, force: true });
-execSync("npx wrangler d1 migrations apply quick-dump --local", { stdio: "ignore" });
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled"], { stdio: "ignore", detached: true });
-const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(".dev.vars", { force: true }); };
+// Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
+const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
+const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
+execSync(`npx wrangler d1 migrations apply quick-dump --local --persist-to ${state}`, { stdio: "ignore" });
+const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--persist-to", state, ...vars], { stdio: "ignore", detached: true });
+const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); };
 process.on("exit", stop);
 
 // Stand-in push service: records each push it receives.
@@ -29,6 +32,12 @@ try {
     await new Promise((r) => setTimeout(r, 500));
   }
   const post = (path, body, headers = {}) => fetch(BASE + path, { method: "POST", body, headers });
+
+  // The setup page must load directly, not redirect (a loop here once blocked every device).
+  const page = await fetch(BASE + "/setup", { redirect: "manual" });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Dump setup/);
+  assert.equal((await fetch(BASE + "/", { redirect: "manual" })).status, 200);
 
   // setup-key
   assert.equal((await post("/api/admin/setup-link", "", { Authorization: "Bearer nope" })).status, 401);

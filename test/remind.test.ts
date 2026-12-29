@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reviewDue, reviewBody } from "../src/remind";
+import { reviewDue, reviewBody, reviewCounts } from "../src/remind";
 
 // Intent: "one push at the review time (9 PM default, in the device's own time zone)".
 describe("evening review timing", () => {
@@ -28,5 +28,18 @@ describe("evening review timing", () => {
   it("words the body from today's and due counts", () => {
     expect(reviewBody(3, 1)).toBe("3 to look at, 1 back from Later");
     expect(reviewBody(0, 2)).toBe("2 back from Later");
+  });
+
+  // Intent: the push lists "today's open dumps and any due from the ladder", not every old untouched dump.
+  it("counts new dumps from the last 24 hours and due ladder dumps only", () => {
+    const now = Date.UTC(2026, 11, 30, 2, 5);
+    const H = 3_600_000;
+    const open = [
+      { status: "open" as const, rung: 0, due_at: null, created_at: now - 2 * H },
+      { status: "open" as const, rung: 0, due_at: null, created_at: now - 30 * H },
+      { status: "open" as const, rung: 1, due_at: now - H, created_at: now - 9 * 24 * H },
+      { status: "open" as const, rung: 2, due_at: now + 5 * 24 * H, created_at: now - 9 * 24 * H },
+    ];
+    expect(reviewCounts(open, now)).toEqual({ tonight: 1, due: 1 });
   });
 });

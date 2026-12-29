@@ -1,5 +1,5 @@
 import { later, isBackTonight, type Rung } from "./ladder";
-import { reviewDue, reviewBody } from "./remind";
+import { reviewDue, reviewBody, reviewCounts } from "./remind";
 import { sendPush, vapidPublicKey, b64u } from "./push";
 
 interface Env {
@@ -141,13 +141,12 @@ export async function runReviews(env: Env, now = Date.now()): Promise<number> {
     const date = reviewDue(d, now);
     if (!date) continue;
     await env.DB.prepare("UPDATE devices SET last_review_date = ? WHERE id = ?").bind(date, d.id).run();
-    const { results } = await env.DB.prepare("SELECT status, rung, due_at FROM dumps WHERE status = 'open'").all<Rung>();
-    const tonight = results.filter((r) => r.rung === 0).length;
-    const due = results.filter((r) => r.rung > 0 && isBackTonight(r, now)).length;
+    const { results } = await env.DB.prepare("SELECT status, rung, due_at, created_at FROM dumps WHERE status = 'open'").all<Rung & { created_at: number }>();
+    const { tonight, due } = reviewCounts(results, now);
     if (!tonight && !due) continue;
     const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE device_id = ?").bind(d.id).all<{ endpoint: string; p256dh: string; auth: string }>();
     for (const s of subs) {
-      const status = await sendPush(s, { title: "Back tonight", body: reviewBody(tonight, due) }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch(() => 0);
+      const status = await sendPush(s, { title: "Back tonight", body: reviewBody(tonight, due) }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
       if (status === 404 || status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(s.endpoint).run();
       else if (status >= 200 && status < 300) sent++;
     }
@@ -159,7 +158,6 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) return api(req, env, url);
-    if (url.pathname === "/setup") return env.ASSETS.fetch(new URL("/setup.html", url));
     return env.ASSETS.fetch(req);
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {

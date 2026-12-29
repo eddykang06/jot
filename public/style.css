@@ -18,8 +18,8 @@ li img { max-width:100%; max-height:240px; border-radius:8px; display:block; mar
 li small { color:var(--mut); }
 li .row { margin:0; }
 li button { padding:6px 12px; font-size:14px; }
-.empty { color:var(--mut); border:0; padding:4px 0; }
-footer { margin-top:32px; font-size:14px; color:var(--mut); }
+footer { display:flex; gap:16px; margin-top:32px; font-size:14px; color:var(--mut); }
 a { color:var(--acc); }
 code, pre { font:13px ui-monospace,monospace; background:var(--line); padding:2px 5px; border-radius:5px; overflow-wrap:anywhere; }
 ol li { border:0; padding:6px 0; }
+input { width:100%; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:10px; padding:10px; }

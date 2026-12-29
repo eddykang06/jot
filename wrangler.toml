@@ -1,0 +1,19 @@
+name = "quick-dump"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+# database_id is left out: `wrangler deploy` creates and binds the D1 database on first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "quick-dump"
+migrations_dir = "migrations"
+
+# Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK. Variable: VAPID_SUBJECT (mailto: address).

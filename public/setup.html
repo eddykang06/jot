@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dump setup</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Dump setup</h1>
+  <p id="msg"></p>
+  <form id="enter" hidden>
+    <p>Already set up on another browser? Paste this device's key.</p>
+    <input id="pasted" autocomplete="off" required>
+    <div class="row"><button class="primary" type="submit">Use key</button></div>
+  </form>
+  <div id="steps" hidden>
+    <p>Address <code id="addr"></code> <button class="link" data-copy="addr">Copy</button></p>
+    <p>Device key <code id="key"></code> <button class="link" data-copy="key">Copy</button></p>
+    <p><a href="/">Open Dump</a></p>
+
+    <details><summary>iPhone</summary>
+    <ol>
+      <li>Open the address in Safari, tap Share, then Add to Home Screen. Open Dump from the Home Screen: it asks for the device key, so paste the key shown above. Then tap Turn on reminders (needs iOS 16.4 or later).</li>
+      <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. If it has a value, Show Result; otherwise Show Notification "Dumped".</li>
+      <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. Then the same error check as above.</li>
+      <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs Dump, Triple Tap runs Dump a thought. Or set the Action button to Dump a thought.</li>
+    </ol></details>
+
+    <details><summary>Android</summary>
+    <ol>
+      <li>Open the address in Chrome, menu, Install app. Open Dump and tap Turn on reminders.</li>
+      <li>In any app, Share, then Dump, saves the shared text or link. For a screenshot, open Dump and tap + Screenshot.</li>
+    </ol></details>
+
+    <details><summary>Windows</summary>
+    <ol>
+      <li>Open the address in Chrome or Edge, menu, Install page as app.</li>
+      <li>Right-click the new Dump shortcut, Properties, set Shortcut key to Ctrl+Alt+D. Pressing it focuses the one Dump window with the box ready.</li>
+      <li>Paste a screenshot (Win+Shift+S, then Ctrl+V) or type and press Enter.</li>
+    </ol></details>
+
+    <details><summary>Mac</summary>
+    <ol>
+      <li>Chrome: open the address, menu, Cast, save and share, Install page as app. Safari: open the address, then File, Add to Dock. Open it once and turn on reminders.</li>
+      <li>For a hotkey: Shortcuts app, new shortcut with the action Open App set to Dump, then in its details choose Add Keyboard Shortcut (for example Ctrl+Option+D).</li>
+      <li>Paste a screenshot (Cmd+Ctrl+Shift+4, then Cmd+V) or type and press Enter.</li>
+    </ol></details>
+  </div>
+</main>
+<script type="module">
+const msg = document.getElementById("msg");
+const t = new URLSearchParams(location.search).get("t");
+let key = localStorage.getItem("qd-key");
+if (t) {
+  history.replaceState(null, "", "/setup");
+  const res = await fetch("/api/setup", {
+    method: "POST",
+    body: JSON.stringify({ token: t, name: navigator.userAgent.slice(0, 40), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+  if (res.ok) { key = (await res.json()).key; localStorage.setItem("qd-key", key); }
+  else msg.textContent = "This setup link was already used or has expired. Ask for a new one.";
+}
+if (key) {
+  document.getElementById("addr").textContent = location.origin;
+  document.getElementById("key").textContent = key;
+  document.getElementById("steps").hidden = false;
+  msg.textContent = "";
+} else {
+  // iOS keeps a Home Screen app's storage apart from Safari's, so the installed app takes the key by paste.
+  document.getElementById("enter").hidden = false;
+  if (!msg.textContent) msg.textContent = "Open the one-time setup link to register this device.";
+}
+document.getElementById("enter").onsubmit = async (e) => {
+  e.preventDefault();
+  const k = document.getElementById("pasted").value.trim();
+  const ok = (await fetch("/api/config", { headers: { Authorization: `Bearer ${k}` } })).ok;
+  if (!ok) { msg.textContent = "That key was not accepted."; return; }
+  localStorage.setItem("qd-key", k);
+  location.href = "/";
+};
+document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)));
+</script>
+</body>
+</html>

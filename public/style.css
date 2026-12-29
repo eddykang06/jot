@@ -16,7 +16,7 @@ li { border-top:1px solid var(--line); padding:12px 0; }
 li p { margin:0 0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 li img { max-width:100%; max-height:240px; border-radius:8px; display:block; margin-bottom:8px; }
 li small { color:var(--mut); }
-li .row { margin:0; }
+li .row { margin:0; align-items:center; }
 li button { padding:6px 12px; font-size:14px; }
 footer { display:flex; gap:16px; margin-top:32px; font-size:14px; color:var(--mut); }
 a { color:var(--acc); }
@@ -24,3 +24,4 @@ code, pre { font:13px ui-monospace,monospace; background:var(--line); padding:2p
 ol li { border:0; padding:6px 0; }
 input { width:100%; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:10px; padding:10px; }
 details { margin:12px 0; border-top:1px solid var(--line); padding-top:8px; } summary { font-weight:600; cursor:pointer; }
+footer a { text-decoration:none; }

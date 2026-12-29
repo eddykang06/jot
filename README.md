@@ -3,8 +3,8 @@
 Where your random ideas go. Save a thought or screenshot in about two taps or keys, then get one evening push with what is still open.
 
 ```
-iPhone shortcut ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)
-Chrome app ──────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from Later"
+iPhone, Android ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)
+Windows, Mac ────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from Later"
 (paste / Enter)  ┘   JSON API + HTML    └─ D1: dumps, devices, push subscriptions
                           ▲
             one long random key per device
@@ -45,6 +45,6 @@ Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link
 ```
 
-The `/setup` page then shows the address and device key and lists the iPhone and laptop steps: add to Home Screen, the Dump and Dump a thought shortcuts with Back Tap, and the Chrome app with a Ctrl+Alt+D shortcut. Reminders are off until you tap Turn on reminders in the app.
+The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, Dump and Dump a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+D shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
 
 Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`.

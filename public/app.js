@@ -110,6 +110,11 @@ $("notify").onclick = async () => {
   say(`Reminders on: one push at ${cfg.review_time} (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`);
 };
 
+// Android share sheet: text shared to the installed app arrives as query parameters.
+const shared = new URLSearchParams(location.search);
+const sharedText = ["title", "text", "url"].map((k) => shared.get(k)).filter(Boolean).join("\n");
+if (sharedText) { history.replaceState(null, "", "/"); save({ text: sharedText }); }
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 // A hotkey relaunch focuses the existing window instead of opening another.
 window.launchQueue?.setConsumer(() => box.focus());

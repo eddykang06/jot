@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dump setup</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Dump setup</h1>
+  <p id="msg"></p>
+  <div id="steps" hidden>
+    <p>Address <code id="addr"></code> <button class="link" data-copy="addr">Copy</button></p>
+    <p>Device key <code id="key"></code> <button class="link" data-copy="key">Copy</button></p>
+    <p><a href="/">Open Dump</a></p>
+
+    <h2>iPhone</h2>
+    <ol>
+      <li>Open this page in Safari, tap Share, then Add to Home Screen. Open Dump from the home screen and tap Turn on reminders (needs iOS 16.4 or later).</li>
+      <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: If Shortcut Input has any value, use it, otherwise Take Screenshot. Then Resize Image to width 1600, then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Add Show Notification "Dumped".</li>
+      <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text.</li>
+      <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs Dump, Triple Tap runs Dump a thought. Or set the Action button to Dump a thought.</li>
+    </ol>
+
+    <h2>Laptop</h2>
+    <ol>
+      <li>Open the address in Chrome, then the menu: Cast, save and share, Install page as app.</li>
+      <li>Windows: right-click the new Dump shortcut, Properties, set Shortcut key to Ctrl+Alt+D. Pressing it focuses the one Dump window with the box ready.</li>
+      <li>Paste a screenshot (Win+Shift+S, then Ctrl+V) or type and press Enter.</li>
+    </ol>
+  </div>
+</main>
+<script type="module">
+const msg = document.getElementById("msg");
+const t = new URLSearchParams(location.search).get("t");
+let key = localStorage.getItem("qd-key");
+if (t) {
+  history.replaceState(null, "", "/setup");
+  const res = await fetch("/api/setup", {
+    method: "POST",
+    body: JSON.stringify({ token: t, name: navigator.userAgent.slice(0, 40), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+  if (res.ok) { key = (await res.json()).key; localStorage.setItem("qd-key", key); }
+  else msg.textContent = "This setup link was already used or has expired. Ask for a new one.";
+}
+if (key) {
+  document.getElementById("addr").textContent = location.origin;
+  document.getElementById("key").textContent = key;
+  document.getElementById("steps").hidden = false;
+  msg.textContent = "";
+} else if (!msg.textContent) msg.textContent = "Open the one-time setup link to register this device.";
+document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)));
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ import { dueDate, reviewDue, reviewBody, reviewCounts } from "./remind";
 import { ROUTINE, buildToday, morningBody, todayDate, addDays, type Digest } from "./today";
 import { DIGEST_CRON, runDigest } from "./digest";
 import { sendPush, vapidPublicKey, b64u } from "./push";
+import { renderSVG } from "uqr";
 
 interface Env {
   DB: D1Database; ASSETS: Fetcher;
@@ -12,6 +13,8 @@ interface Device { id: number; tz: string; review_time: string; last_review_date
 interface Dump extends Rung { id: number; text: string; mime: string | null; created_at: number }
 
 const MAX_IMAGE = 1_500_000; // D1 rows stop at 2 MB
+// A day, so a link sent to someone still works when they get to it. It works once.
+const LINK_TTL = 24 * 3_600_000;
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const err = (status: number, message: string) => json({ error: message }, status);
 
@@ -56,6 +59,32 @@ async function todayState(env: Env, day = todayDate(Date.now())) {
   return buildToday(day, new Set(checks.map((c) => c.item)), new Set(full.map((r) => r.day)), digest);
 }
 
+const linkFor = (origin: string, token: string) => {
+  const url = `${origin}/setup?t=${token}`;
+  return { url, qr: renderSVG(url, { border: 2 }), expires_in_minutes: LINK_TTL / 60_000 };
+};
+
+async function newLink(env: Env, origin: string) {
+  const token = randomToken();
+  await env.DB.prepare("INSERT INTO setup_links (token_hash, expires_at) VALUES (?, ?)").bind(await sha256(token), Date.now() + LINK_TTL).run();
+  return linkFor(origin, token);
+}
+
+/**
+ * The installed app starts at its setup link, so it registers itself: iOS gives a Home Screen app storage apart
+ * from Safari's. iOS starts the app at the page's own URL and Chrome at the manifest's start_url, so both carry the token.
+ */
+async function withSetupToken(req: Request, env: Env, url: URL, token: string): Promise<Response> {
+  const start = `/setup?t=${encodeURIComponent(token)}`;
+  if (url.pathname === "/manifest.webmanifest") {
+    const manifest = await (await env.ASSETS.fetch(new URL("/manifest.webmanifest", url))).json<object>();
+    return Response.json({ ...manifest, start_url: start }, { headers: { "Content-Type": "application/manifest+json" } });
+  }
+  return new HTMLRewriter()
+    .on('link[rel="manifest"]', { element: (e) => { e.setAttribute("href", `/manifest.webmanifest?t=${encodeURIComponent(token)}`); } })
+    .transform(await env.ASSETS.fetch(req));
+}
+
 async function createDump(req: Request, env: Env): Promise<Response> {
   const type = (req.headers.get("Content-Type") ?? "").split(";")[0].trim();
   let text = "";
@@ -96,10 +125,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (path === "/api/admin/setup-link" && method === "POST") {
     if (!env.ADMIN_TOKEN || bearer(req) !== env.ADMIN_TOKEN) return err(401, "Unauthorized");
-    const token = randomToken();
-    await env.DB.prepare("INSERT INTO setup_links (token_hash, expires_at) VALUES (?, ?)")
-      .bind(await sha256(token), Date.now() + 3_600_000).run();
-    return json({ url: `${url.origin}/setup?t=${token}`, expires_in_minutes: 60 });
+    return json(await newLink(env, url.origin));
+  }
+
+  if (path === "/api/setup" && method === "GET") {
+    const token = url.searchParams.get("t") ?? "";
+    const live = await env.DB.prepare("SELECT 1 FROM setup_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
+      .bind(await sha256(token), Date.now()).first();
+    return live ? json(linkFor(url.origin, token)) : err(410, "Setup link used or expired");
   }
 
   if (path === "/api/setup" && method === "POST") {
@@ -117,6 +150,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const dev = await authDevice(req, env);
   if (!dev) return err(401, "Unauthorized");
 
+  if (path === "/api/setup-link" && method === "POST") return json(await newLink(env, url.origin));
   if (path === "/api/dumps" && method === "GET") return json(await listDumps(env));
   if (path === "/api/dumps" && method === "POST") return createDump(req, env);
   if (path === "/api/today" && method === "GET") return json(await todayState(env));
@@ -204,6 +238,8 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) return api(req, env, url);
+    const token = url.searchParams.get("t");
+    if (token && (url.pathname === "/setup" || url.pathname === "/manifest.webmanifest")) return withSetupToken(req, env, url, token);
     return env.ASSETS.fetch(req);
   },
   async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) {

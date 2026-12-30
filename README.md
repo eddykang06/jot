@@ -44,12 +44,14 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
 
 | Path | Purpose |
 | --- | --- |
-| `src/index.ts` | Worker: JSON API, setup links, cron entry |
+| `src/index.ts` | Worker: JSON API, setup links and their QR codes, cron entry |
 | `src/ladder.ts`, `src/remind.ts` | Later ladder and push-time rules |
 | `src/today.ts` | Routine items, streak, morning push text |
 | `src/digest.ts` | Digest sources, feed parsing and the daily build |
 | `src/push.ts` | Web Push encryption and VAPID signing (WebCrypto only) |
-| `public/` | The app: capture page, `/today` page, CSS, service worker, manifest, `/setup` page |
+| `public/` | The app: capture page, `/today` page, CSS, service worker, manifest |
+| `public/setup.js`, `public/guide.js` | The `/setup` page and its drawn steps for each browser, Back Tap and hotkeys |
+| `shortcuts/`, `scripts/shortcuts.sh` | The iPhone shortcuts in [Cherri](https://cherrilang.org), signed into `public/shortcuts/` |
 | `migrations/` | D1 schema |
 | `test/`, `scripts/e2e.mjs` | Unit tests and an end-to-end run against `wrangler dev` |
 
@@ -67,12 +69,31 @@ npx wrangler deploy                     # creates the D1 database on first run
 npm run migrate
 ```
 
-Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare dashboard. Then create a one-time setup link (valid 1 hour) for each device and open it on that device:
+Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare dashboard. Then make a setup link for your first device and open its `url` there:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link
 ```
 
-The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, jot and jot a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+J shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap `turn on reminders` in the app.
+Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`. To change the iPhone shortcuts, edit `shortcuts/` and run `scripts/shortcuts.sh` with [Cherri](https://github.com/electrikmilk/cherri) 3.0.1 on your `PATH`.
 
-Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`.
+## Set up a device
+
+A setup link signs one device in, with no key to copy. Each link works once, for a day. After the first device, open `setup` on it and tap `show code`, then scan the code with the next device's camera.
+
+The link shows only the steps the device needs, drawn the way its system shows them:
+
+- **iPhone and iPad:** add jot to the Home Screen with Share, then open it from there. It signs itself in.
+- **Android:** one `install jot` button, or three steps in Chrome's menu.
+- **Chrome or Edge on a computer:** one `install jot` button.
+- **Mac Safari:** File, then Add to Dock.
+- **Any other browser:** `open jot` uses it right there.
+
+A computer's link also shows a code to scan, for setting up a phone.
+
+On the first open jot offers reminders, which need the Home Screen app on iPhone (iOS 16.4 or later). Then an iPhone moves on to Back Tap: one tap adds each shortcut and one more connects them to jot, so nothing is pasted. Double tap the back of the phone to jot what is on screen, or triple tap to type a thought. On a Windows PC or Mac, `setup` also shows how to give jot a hotkey.
+
+<p align="center">
+  <img src="docs/setup-iphone.png" alt="jot's iPhone setup: tap Share, View More, Add to Home Screen, then Add" width="300">
+  <img src="docs/setup-back-tap.png" alt="jot's Back Tap setup: add both shortcuts, connect them, then pick them in Settings, Accessibility, Touch, Back Tap" width="300">
+</p>

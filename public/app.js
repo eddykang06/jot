@@ -1,3 +1,5 @@
+import { turnOnReminders } from "/reminders.js";
+
 const KEY = "qd-key";
 const $ = (id) => document.getElementById(id);
 const box = $("box"), statusEl = $("status");
@@ -105,23 +107,11 @@ async function load() {
 }
 
 const notify = $("notify");
-const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const showOn = (time) => { notify.replaceWith(Object.assign(document.createElement("span"), { textContent: `reminders at ${time}` })); };
 
 notify.onclick = async () => {
   try {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("push needs the home-screen app on iPhone (iOS 16.4+).");
-    if (await Notification.requestPermission() !== "granted") throw new Error("notifications are blocked.");
-    const reg = await navigator.serviceWorker.ready;
-    const res = await api("/api/config");
-    if (!res.ok) throw new Error("could not load reminder settings.");
-    const cfg = await res.json();
-    const raw = atob(cfg.vapid.replace(/-/g, "+").replace(/_/g, "/"));
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
-    const saved = await api("/api/push", { method: "POST", body: JSON.stringify(sub) });
-    if (!saved.ok) throw new Error("could not save the subscription.");
-    await api("/api/me", { method: "POST", body: JSON.stringify({ tz: tzName }) });
-    showOn(cfg.review_time);
+    showOn(await turnOnReminders(api));
   } catch (e) {
     console.error(e);
     say(`reminders not on: ${e.message}`);

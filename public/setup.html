@@ -2,96 +2,77 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111111">
-<title>setup</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="jot">
+<title>jot</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/style.css">
+<script>
+// The installed app reopens at its setup link on every launch, so once it is signed in it goes straight to jot.
+if (localStorage.getItem("qd-key") && new URLSearchParams(location.search).has("t")
+  && (navigator.standalone || matchMedia("(display-mode: standalone)").matches)) location.replace("/");
+</script>
 </head>
 <body>
 <main>
-  <nav><a href="/">jot</a><a href="/today">today</a></nav>
-  <h1>setup</h1>
-  <p id="msg"></p>
-  <form id="enter" hidden>
-    <p>already set up on another browser? paste this device's key.</p>
-    <input id="pasted" autocomplete="off" required>
-    <div class="row"><button class="primary" type="submit">use key</button></div>
-  </form>
-  <div id="steps" hidden>
-    <p>address <code id="addr"></code> <button class="link" data-copy="addr">copy</button></p>
-    <p>device key <code id="key"></code> <button class="link" data-copy="key">copy</button></p>
-    <p><a href="/">open jot</a></p>
+  <nav hidden><a href="/">jot</a><a href="/today">today</a></nav>
 
-    <details data-device="iphone"><summary>iphone</summary>
-    <ol>
-      <li>open the address in Safari, tap Share, then Add to Home Screen. open jot from the Home Screen. it asks for the device key, so paste the key shown above. then tap turn on reminders (needs iOS 16.4 or later).</li>
-      <li>Shortcuts, new shortcut named <b>jot</b>: turn on Show in Share Sheet. actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. if it has a value, Show Result. otherwise Show Notification "jotted".</li>
-      <li>Shortcuts, new shortcut named <b>jot a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. then the same error check as above.</li>
-      <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs jot, Triple Tap runs jot a thought. or set the Action button to jot a thought.</li>
-    </ol></details>
+  <section id="guide" hidden>
+    <img class="appicon" src="/icon-180.png" alt="" width="56" height="56">
+    <h1 id="title">add jot to your home screen</h1>
+    <ol class="steps" id="steps"></ol>
+    <p class="muted" id="then"></p>
+    <div class="row"><button id="here" class="link">use jot in this browser instead</button><button id="install" class="primary" hidden>install jot</button></div>
+    <figure class="qr" id="phone" hidden>
+      <img alt="code that opens this setup link">
+      <figcaption>setting up a phone? scan this with its camera. the link works on one device.</figcaption>
+    </figure>
+  </section>
 
-    <details data-device="android"><summary>android</summary>
-    <ol>
-      <li>open the address in Chrome, menu, Install app. open jot and tap turn on reminders.</li>
-      <li>in any app, Share, then jot, saves the shared text or link. for a screenshot, open jot and tap screenshot.</li>
-    </ol></details>
+  <section id="ready" hidden>
+    <h1>jot is ready</h1>
+    <p>get a push at 7:15 am for today and at 9 pm with what's still open.</p>
+    <div class="row"><button id="skip">not now</button><button id="remind" class="primary">turn on reminders</button></div>
+  </section>
 
-    <details data-device="windows"><summary>windows</summary>
-    <ol>
-      <li>open the address in Chrome or Edge, menu, Install page as app.</li>
-      <li>right-click the new jot shortcut, Properties, set Shortcut key to Ctrl+Alt+J. pressing it focuses the one jot window with the box ready.</li>
-      <li>paste a screenshot (Win+Shift+S, then Ctrl+V) or type and press Enter.</li>
-    </ol></details>
+  <section id="home" hidden>
+    <h1>add a device</h1>
+    <p>show a code, then scan it with your phone or computer's camera. it signs that device in.</p>
+    <div class="row"><button id="add" class="primary">show code</button></div>
+    <figure class="qr" id="code" hidden>
+      <img alt="code that sets up a new device">
+      <figcaption>or send the device <a id="link">this link</a>. it works once, for a day.</figcaption>
+    </figure>
+  </section>
 
-    <details data-device="mac"><summary>mac</summary>
-    <ol>
-      <li>Chrome: open the address, menu, Cast, save and share, Install page as app. Safari: open the address, then File, Add to Dock. open it once and turn on reminders.</li>
-      <li>for a hotkey: Shortcuts app, new shortcut with the action Open App set to jot, then in its details choose Add Keyboard Shortcut (for example Ctrl+Option+J).</li>
-      <li>paste a screenshot (Cmd+Ctrl+Shift+4, then Cmd+V) or type and press Enter.</li>
-    </ol></details>
-  </div>
+  <section id="hotkey" hidden>
+    <h2>hotkey</h2>
+    <p class="muted">press one key anywhere to open jot with the box ready.</p>
+    <ol class="steps" id="hotkey-steps"></ol>
+  </section>
+
+  <section id="backtap" hidden>
+    <h2>back tap</h2>
+    <p class="muted">double tap the back of your iphone to jot what's on screen, or triple tap to type a thought.</p>
+    <ol class="steps" id="backtap-steps">
+      <li><span><a id="get-this">add jot this</a>, then <span class="chip">Add Shortcut</span></span></li>
+      <li><span><a id="get-thought">add jot a thought</a>, then <span class="chip">Add Shortcut</span></span></li>
+      <li><span><a id="connect">connect them to jot</a>, then <span class="chip">Open</span><small>allow anything shortcuts asks.</small></span></li>
+    </ol>
+    <div class="row"><button id="done" class="primary" hidden>done</button></div>
+  </section>
+
+  <section id="none" hidden>
+    <h1>setup</h1>
+    <p id="why"></p>
+  </section>
+
+  <p id="status" role="status"></p>
 </main>
-<script type="module">
-const msg = document.getElementById("msg");
-const t = new URLSearchParams(location.search).get("t");
-let key = localStorage.getItem("qd-key");
-if (t) {
-  history.replaceState(null, "", "/setup");
-  const res = await fetch("/api/setup", {
-    method: "POST",
-    body: JSON.stringify({ token: t, name: navigator.userAgent.slice(0, 40), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-  });
-  if (res.ok) { key = (await res.json()).key; localStorage.setItem("qd-key", key); }
-  else msg.textContent = "this setup link was already used or has expired. ask for a new one.";
-}
-if (key) {
-  document.getElementById("addr").textContent = location.origin;
-  document.getElementById("key").textContent = key;
-  document.getElementById("steps").hidden = false;
-  msg.textContent = "";
-} else {
-  // iOS keeps a Home Screen app's storage apart from Safari's, so the installed app takes the key by paste.
-  document.getElementById("enter").hidden = false;
-  if (!msg.textContent) msg.textContent = "open the one-time setup link to register this device.";
-}
-document.getElementById("enter").onsubmit = async (e) => {
-  e.preventDefault();
-  const k = document.getElementById("pasted").value.trim();
-  const ok = (await fetch("/api/config", { headers: { Authorization: `Bearer ${k}` } })).ok;
-  if (!ok) { msg.textContent = "that key was not accepted."; return; }
-  localStorage.setItem("qd-key", k);
-  location.href = "/";
-};
-document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
-  await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
-  b.textContent = "copied";
-  setTimeout(() => (b.textContent = "copy"), 1500);
-}));
-// Open the steps for the device in use. iPadOS reports a Mac, so touch support tells them apart.
-const ua = navigator.userAgent;
-const device = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iphone" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "mac" : "";
-document.querySelector(`[data-device="${device}"]`)?.setAttribute("open", "");
-</script>
+<script src="/setup.js" type="module"></script>
 </body>
 </html>

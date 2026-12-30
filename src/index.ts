@@ -1,12 +1,13 @@
 import { later, isBackTonight, type Rung } from "./ladder";
-import { reviewDue, reviewBody, reviewCounts } from "./remind";
+import { dueDate, reviewDue, reviewBody, reviewCounts } from "./remind";
+import { ROUTINE, buildToday, morningBody, parseDigest, todayDate, addDays, type Digest } from "./today";
 import { sendPush, vapidPublicKey, b64u } from "./push";
 
 interface Env {
   DB: D1Database; ASSETS: Fetcher;
-  ADMIN_TOKEN: string; VAPID_JWK: string; VAPID_SUBJECT?: string;
+  ADMIN_TOKEN: string; DIGEST_TOKEN: string; VAPID_JWK: string; VAPID_SUBJECT?: string;
 }
-interface Device { id: number; tz: string; review_time: string; last_review_date: string | null }
+interface Device { id: number; tz: string; review_time: string; last_review_date: string | null; morning_time: string; last_morning_date: string | null }
 interface Dump extends Rung { id: number; text: string; mime: string | null; created_at: number }
 
 const MAX_IMAGE = 1_500_000; // D1 rows stop at 2 MB
@@ -25,7 +26,7 @@ function bearer(req: Request): string {
 async function authDevice(req: Request, env: Env): Promise<Device | null> {
   const key = bearer(req);
   if (!key) return null;
-  return env.DB.prepare("SELECT id, tz, review_time, last_review_date FROM devices WHERE key_hash = ?")
+  return env.DB.prepare("SELECT id, tz, review_time, last_review_date, morning_time, last_morning_date FROM devices WHERE key_hash = ?")
     .bind(await sha256(key)).first<Device>();
 }
 
@@ -40,6 +41,18 @@ async function listDumps(env: Env) {
     tonight: results.filter((d) => isBackTonight(d, now)),
     later: results.filter((d) => !isBackTonight(d, now)),
   };
+}
+
+async function todayState(env: Env, day = todayDate(Date.now())) {
+  const ids = ROUTINE.map((r) => r.id);
+  const marks = ids.map(() => "?").join(",");
+  const { results: checks } = await env.DB.prepare(`SELECT item FROM checks WHERE day = ? AND item IN (${marks})`).bind(day, ...ids).all<{ item: string }>();
+  const { results: full } = await env.DB.prepare(
+    `SELECT day FROM checks WHERE day >= ? AND item IN (${marks}) GROUP BY day HAVING COUNT(*) = ?`,
+  ).bind(addDays(day, -400), ...ids, ids.length).all<{ day: string }>();
+  const row = await env.DB.prepare("SELECT weather, highlights FROM digests WHERE day = ?").bind(day).first<{ weather: string; highlights: string }>();
+  const digest: Digest | null = row && { weather: row.weather, highlights: JSON.parse(row.highlights) };
+  return buildToday(day, new Set(checks.map((c) => c.item)), new Set(full.map((r) => r.day)), digest);
 }
 
 async function createDump(req: Request, env: Env): Promise<Response> {
@@ -80,6 +93,15 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname;
   const method = req.method;
 
+  if (path === "/api/today/digest" && method === "PUT") {
+    if (!env.DIGEST_TOKEN || bearer(req) !== env.DIGEST_TOKEN) return err(401, "Unauthorized");
+    const p = parseDigest(await req.json().catch(() => null));
+    if (typeof p === "string") return err(400, p);
+    await env.DB.prepare("INSERT OR REPLACE INTO digests (day, weather, highlights, received_at) VALUES (?, ?, ?, ?)")
+      .bind(p.day, p.digest.weather, JSON.stringify(p.digest.highlights), Date.now()).run();
+    return json({ ok: true, highlights: p.digest.highlights.length });
+  }
+
   if (path === "/api/admin/setup-link" && method === "POST") {
     if (!env.ADMIN_TOKEN || bearer(req) !== env.ADMIN_TOKEN) return err(401, "Unauthorized");
     const token = randomToken();
@@ -105,13 +127,24 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (path === "/api/dumps" && method === "GET") return json(await listDumps(env));
   if (path === "/api/dumps" && method === "POST") return createDump(req, env);
+  if (path === "/api/today" && method === "GET") return json(await todayState(env));
+  if (path === "/api/today/check" && method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as { item?: string; done?: boolean };
+    if (!ROUTINE.some((r) => r.id === b.item)) return err(400, "Unknown item");
+    const day = todayDate(Date.now());
+    await (b.done
+      ? env.DB.prepare("INSERT OR IGNORE INTO checks (day, item, checked_at) VALUES (?, ?, ?)").bind(day, b.item, Date.now())
+      : env.DB.prepare("DELETE FROM checks WHERE day = ? AND item = ?").bind(day, b.item)).run();
+    return json(await todayState(env, day));
+  }
   if (path === "/api/config" && method === "GET") {
     return json({ vapid: vapidPublicKey(env.VAPID_JWK), tz: dev.tz, review_time: dev.review_time });
   }
   if (path === "/api/me" && method === "POST") {
-    const b = (await req.json().catch(() => ({}))) as { tz?: string; review_time?: string };
-    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(b.review_time ?? "") ? b.review_time! : dev.review_time;
-    await env.DB.prepare("UPDATE devices SET tz = ?, review_time = ? WHERE id = ?").bind(b.tz || dev.tz, time, dev.id).run();
+    const b = (await req.json().catch(() => ({}))) as { tz?: string; review_time?: string; morning_time?: string };
+    const valid = (t: string | undefined, old: string) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(t ?? "") ? t! : old);
+    await env.DB.prepare("UPDATE devices SET tz = ?, review_time = ?, morning_time = ? WHERE id = ?")
+      .bind(b.tz || dev.tz, valid(b.review_time, dev.review_time), valid(b.morning_time, dev.morning_time), dev.id).run();
     return json({ ok: true });
   }
   if (path === "/api/push" && method === "POST") {
@@ -135,7 +168,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 }
 
 export async function runReviews(env: Env, now = Date.now()): Promise<number> {
-  const { results: devices } = await env.DB.prepare("SELECT id, tz, review_time, last_review_date FROM devices").all<Device>();
+  const { results: devices } = await env.DB.prepare("SELECT id, tz, review_time, last_review_date, morning_time, last_morning_date FROM devices").all<Device>();
   let sent = 0;
   for (const d of devices) {
     const date = reviewDue(d, now);
@@ -154,6 +187,27 @@ export async function runReviews(env: Env, now = Date.now()): Promise<number> {
   return sent;
 }
 
+/** Morning push: what is still unchecked today, opening /today. Skipped once everything is checked. */
+export async function runMornings(env: Env, now = Date.now()): Promise<number> {
+  const { results: devices } = await env.DB.prepare("SELECT id, tz, review_time, last_review_date, morning_time, last_morning_date FROM devices").all<Device>();
+  let sent = 0;
+  for (const d of devices) {
+    const date = dueDate(d.tz, d.morning_time, d.last_morning_date, now);
+    if (!date) continue;
+    await env.DB.prepare("UPDATE devices SET last_morning_date = ? WHERE id = ?").bind(date, d.id).run();
+    const today = await todayState(env, todayDate(now));
+    const todo = today.items.filter((i) => !i.done).length;
+    if (!todo) continue;
+    const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE device_id = ?").bind(d.id).all<{ endpoint: string; p256dh: string; auth: string }>();
+    for (const s of subs) {
+      const status = await sendPush(s, { title: "Today", body: morningBody(todo, today.digest ? today.digest.highlights.length : null), url: "/today" }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
+      if (status === 404 || status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(s.endpoint).run();
+      else if (status >= 200 && status < 300) sent++;
+    }
+  }
+  return sent;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -161,6 +215,6 @@ export default {
     return env.ASSETS.fetch(req);
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runReviews(env));
+    ctx.waitUntil(Promise.all([runReviews(env), runMornings(env)]));
   },
 };

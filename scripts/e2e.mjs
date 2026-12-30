@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
-const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
+const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex"), DIGEST = "digest-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
-const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
+const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `DIGEST_TOKEN:${DIGEST}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
 execSync(`npx wrangler d1 migrations apply quick-dump --local --persist-to ${state}`, { stdio: "ignore" });
 const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--persist-to", state, ...vars], { stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); };
@@ -97,7 +97,9 @@ try {
   const b64u = (b) => Buffer.from(b).toString("base64url");
   await post("/api/push", JSON.stringify({ endpoint: `http://127.0.0.1:${fake.address().port}/push/1`, keys: { p256dh: b64u(pub), auth: b64u(authSecret) } }), auth);
   const hm = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
-  await post("/api/me", JSON.stringify({ tz, review_time: hm }), auth);
+  // Park the other push 12 hours away so the wall clock cannot make it fire in this check.
+  const opposite = (t) => `${String((Number(t.slice(0, 2)) + 12) % 24).padStart(2, "0")}${t.slice(2)}`;
+  await post("/api/me", JSON.stringify({ tz, review_time: hm, morning_time: opposite(hm) }), auth);
   const cron = () => fetch(`${BASE}/__scheduled?cron=*/15+*+*+*+*`);
   await cron();
   for (let i = 0; i < 20 && !received.length; i++) await new Promise((r) => setTimeout(r, 250));
@@ -114,6 +116,53 @@ try {
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(received.length, 1, "not repeated the same local day");
   console.log("evening-review ok:", plain);
+
+  // today-page: check-offs, streak, digest under its own token, morning push
+  const getToday = async () => (await fetch(BASE + "/api/today", { headers: auth })).json();
+  assert.equal((await fetch(BASE + "/api/today")).status, 401);
+  assert.equal((await fetch(BASE + "/today", { redirect: "manual" })).status, 200);
+  let today = await getToday();
+  assert.deepEqual(today.items.map((i) => i.label), ["Sip of cold water", "Skincare", "Read today's highlights", "Morning walk"]);
+  assert.equal(today.digest, null);
+  const digest = { day: today.day, weather: "34°F, clear", highlights: [
+    { section: "News", title: "A headline", url: "https://example.com/a", why: "Why it matters" },
+    { section: "Finance", title: "Another", url: "https://example.com/b" },
+  ] };
+  const put = (token, body) => fetch(BASE + "/api/today/digest", { method: "PUT", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  assert.equal((await put(ADMIN, digest)).status, 401, "ADMIN_TOKEN cannot put a digest");
+  assert.equal((await put(key, digest)).status, 401, "a device key cannot put a digest");
+  assert.equal((await put(DIGEST, { ...digest, day: "soon" })).status, 400);
+  assert.equal((await put(DIGEST, digest)).status, 200);
+  today = await getToday();
+  assert.equal(today.digest.highlights.length, 2);
+  assert.equal(today.items[3].sub, "Cambridge, MA: 34°F, clear");
+  const check = (item, done) => post("/api/today/check", JSON.stringify({ item, done }), auth).then((r) => r.json());
+  assert.equal((await post("/api/today/check", JSON.stringify({ item: "nap", done: true }), auth)).status, 400);
+  await check("water", true);
+  await check("water", false);
+  for (const id of ["water", "skincare", "highlights"]) today = await check(id, true);
+  assert.equal(today.streak, 0, "three of four does not count");
+  today = await check("walk", true);
+  assert.equal(today.streak, 1);
+  assert.equal(today.week.at(-1).done, true);
+
+  // morning-push: 7:15 body names what is left and opens /today
+  await check("walk", false);
+  await check("water", false);
+  await post("/api/me", JSON.stringify({ tz, review_time: opposite(hm), morning_time: hm }), auth);
+  await cron();
+  for (let i = 0; i < 20 && received.length < 2; i++) await new Promise((r) => setTimeout(r, 250));
+  assert.equal(received.length, 2, "one morning push");
+  const mm = received[1].body, mAs = mm.subarray(21, 21 + mm[20]), mCt = mm.subarray(21 + mm[20]), mSalt = mm.subarray(0, 16);
+  const mIkm = Buffer.from(hkdfSync("sha256", ecdh.computeSecret(mAs), authSecret, Buffer.concat([Buffer.from("WebPush: info\0"), pub, mAs]), 32));
+  const md = createDecipheriv("aes-128-gcm", Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: aes128gcm\0", 16)), Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: nonce\0", 12)));
+  md.setAuthTag(mCt.subarray(-16));
+  const mPlain = Buffer.concat([md.update(mCt.subarray(0, -16)), md.final()]).toString().replace(/\x02$/, "");
+  assert.deepEqual(JSON.parse(mPlain), { title: "Today", body: "Good morning. 2 to do, 2 highlights.", url: "/today" });
+  await cron();
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(received.length, 2, "morning push not repeated the same day");
+  console.log("today-page ok:", mPlain);
   console.log("E2E PASS");
 } finally {
   stop(); fake.close();

@@ -124,11 +124,12 @@ try {
   const { id: imgId } = await ir.json();
   const got = await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth });
   assert.equal(got.headers.get("Content-Type"), "image/png");
-  assert.deepEqual(Buffer.from(await got.arrayBuffer()), img);
+  // equals, not deepEqual: deepEqual's failure message diffs every byte and ran a failing run out of memory.
+  assert.ok(Buffer.from(await got.arrayBuffer()).equals(img), "the screenshot comes back byte for byte");
   // Intent (a repeat save never rewrites the first screenshot): a retry with the same key gets the first id, and its image stays.
   const retry = await post("/api/dumps", readFileSync(new URL("../docs/setup-iphone.png", import.meta.url)), shot);
   assert.equal((await retry.json()).id, imgId);
-  assert.deepEqual(Buffer.from(await (await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth })).arrayBuffer()), img);
+  assert.ok(Buffer.from(await (await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth })).arrayBuffer()).equals(img), "the first screenshot stays");
   // Screenshots live in KV. Seconds until each one expires, or undefined for one kept for good.
   const expiresIn = (id) => {
     const keys = JSON.parse(execFileSync("npx", ["wrangler", "kv", "key", "list", "--binding", "IMAGES", "--local", "--persist-to", state], { encoding: "utf8" }));

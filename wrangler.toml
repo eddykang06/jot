@@ -21,4 +21,8 @@ binding = "DB"
 database_name = "jot"
 migrations_dir = "migrations"
 
+# Screenshots, keyed by jot id. `wrangler deploy` creates the namespace on first deploy.
+[[kv_namespaces]]
+binding = "IMAGES"
+
 # Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK. Variable: VAPID_SUBJECT (mailto: address).

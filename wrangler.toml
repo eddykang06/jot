@@ -7,8 +7,13 @@ directory = "public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
+# Pushes every 15 minutes, and the daily digest on its own trigger (DIGEST_CRON in src/digest.ts).
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "45 * * * *"]
+
+# Workers Logs, which record each invocation's CPU time and outcome.
+[observability]
+enabled = true
 
 # database_id is left out: `wrangler deploy` creates and binds the D1 database on first deploy.
 [[d1_databases]]

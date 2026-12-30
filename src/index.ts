@@ -1,7 +1,7 @@
 import { later, isBackTonight, type Rung } from "./ladder";
 import { dueDate, reviewDue, reviewBody, reviewCounts } from "./remind";
 import { ROUTINE, buildToday, morningBody, todayDate, addDays, type Digest } from "./today";
-import { runDigest } from "./digest";
+import { DIGEST_CRON, runDigest } from "./digest";
 import { sendPush, vapidPublicKey, b64u } from "./push";
 
 interface Env {
@@ -206,7 +206,9 @@ export default {
     if (url.pathname.startsWith("/api/")) return api(req, env, url);
     return env.ASSETS.fetch(req);
   },
-  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([runReviews(env), runMornings(env), runDigest(env).catch((e) => console.error("digest failed", e))]));
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(c.cron === DIGEST_CRON
+      ? runDigest(env).catch((e) => console.error("digest failed", e))
+      : Promise.all([runReviews(env), runMornings(env)]));
   },
 };

@@ -30,6 +30,11 @@ export const PER_SECTION = 3;
 export const SEEN_DAYS = 7;
 /** First cron tick at or after this local time (America/New_York) builds the day's digest. */
 export const BUILD_AT = 6 * 60 + 45;
+/**
+ * The digest's own Cron Trigger in wrangler.toml. A build Cloudflare stops for CPU then ends only its own invocation, never the pushes'.
+ * Hourly at :45 lands on BUILD_AT in both EST and EDT.
+ */
+export const DIGEST_CRON = "45 * * * *";
 export const MAX_BYTES = 256 * 1024;
 const DAY = 86_400_000;
 
@@ -42,28 +47,49 @@ function clean(raw: string): string {
   return text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 }
 
-const field = (block: string, tag: string): string | undefined => {
-  const m = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(block);
-  return m ? clean(m[1]) : undefined;
-};
+/** Index of the next `<tag>` or `<tag attrs>` at or after `from`, or -1. Plain indexOf scans keep the CPU low on large feeds. */
+function openTag(s: string, tag: string, from = 0): number {
+  for (let i = from; (i = s.indexOf("<" + tag, i)) !== -1; i += tag.length + 1) {
+    const c = s.charCodeAt(i + tag.length + 1);
+    if (c === 62 || c <= 32) return i;
+  }
+  return -1;
+}
+
+/** Text of the first `<tag>` element. */
+function field(block: string, tag: string): string | undefined {
+  const i = openTag(block, tag);
+  if (i === -1) return;
+  const start = block.indexOf(">", i) + 1, end = block.indexOf(`</${tag}>`, start);
+  return start && end !== -1 ? clean(block.slice(start, end)) : undefined;
+}
 
 function linkOf(block: string): string | undefined {
   const rss = field(block, "link");
   if (rss) return rss;
-  for (const m of block.matchAll(/<link\s([^>]*)>/g)) {
-    const rel = /\brel="([^"]*)"/.exec(m[1])?.[1];
-    const href = /\bhref="([^"]*)"/.exec(m[1])?.[1];
+  for (let i = 0; (i = openTag(block, "link", i)) !== -1; i++) {
+    const attrs = block.slice(i, block.indexOf(">", i));
+    const rel = /\brel="([^"]*)"/.exec(attrs)?.[1], href = /\bhref="([^"]*)"/.exec(attrs)?.[1];
     if (href && (!rel || rel === "alternate")) return clean(href);
   }
 }
 
+const DATES = ["pubDate", "published", "dc:date", "updated"];
+
 /** Items of an RSS or Atom document, in document order. An item cut off by the read cap has no closing tag and is skipped. */
 export function parseFeed(xml: string): Item[] {
   const items: Item[] = [];
-  for (const [block] of xml.matchAll(/<(item|entry)[\s>][\s\S]*?<\/\1>/g)) {
+  const e = openTag(xml, "entry"), r = openTag(xml, "item");
+  const tag = e !== -1 && (r === -1 || e < r) ? "entry" : "item", close = `</${tag}>`;
+  for (let i = tag === "entry" ? e : r; i !== -1; ) {
+    const end = xml.indexOf(close, i);
+    if (end === -1) break;
+    const block = xml.slice(i, end);
+    i = openTag(xml, tag, end);
     const title = field(block, "title"), url = linkOf(block);
     if (!title || !url || !/^https?:\/\//.test(url)) continue;
-    const date = ["pubDate", "published", "dc:date", "updated"].map((t) => field(block, t)).find(Boolean);
+    let date: string | undefined;
+    for (const t of DATES) if ((date = field(block, t))) break;
     const at = Date.parse(date ?? "");
     items.push({ title, url, ...(Number.isNaN(at) ? {} : { at }) });
   }
@@ -106,7 +132,8 @@ export async function fetchSource(s: Source, now: number, f: Fetcher): Promise<I
     const r = JSON.parse(body).chart.result[0];
     const closes = (r.indicators.quote[0].close as (number | null)[]).filter((c) => c !== null) as number[];
     const price: number = r.meta.regularMarketPrice, prev = closes.at(-2);
-    let line = `${s.name}: ${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // toLocaleString would load Intl, which costs more CPU on a cold start than the rest of the build.
+    let line = `${s.name}: ${price.toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ",")}`;
     if (prev) {
       const d = price - prev;
       line += `, ${d >= 0 ? "up" : "down"} ${((Math.abs(d) / prev) * 100).toFixed(2)}% (${d >= 0 ? "+" : "-"}${Math.abs(d).toFixed(2)})`;

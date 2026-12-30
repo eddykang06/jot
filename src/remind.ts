@@ -34,7 +34,7 @@ export const reviewDue = (d: ReviewDevice, now: number): string | null =>
 export function reviewBody(tonight: number, due: number): string {
   const parts: string[] = [];
   if (tonight) parts.push(`${tonight} to look at`);
-  if (due) parts.push(`${due} back from Later`);
+  if (due) parts.push(`${due} back from later`);
   return parts.join(", ");
 }
 

@@ -179,7 +179,7 @@ export async function runReviews(env: Env, now = Date.now()): Promise<number> {
     if (!tonight && !due) continue;
     const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE device_id = ?").bind(d.id).all<{ endpoint: string; p256dh: string; auth: string }>();
     for (const s of subs) {
-      const status = await sendPush(s, { title: "Back tonight", body: reviewBody(tonight, due) }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
+      const status = await sendPush(s, { title: "back tonight", body: reviewBody(tonight, due) }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
       if (status === 404 || status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(s.endpoint).run();
       else if (status >= 200 && status < 300) sent++;
     }
@@ -200,7 +200,7 @@ export async function runMornings(env: Env, now = Date.now()): Promise<number> {
     if (!todo) continue;
     const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE device_id = ?").bind(d.id).all<{ endpoint: string; p256dh: string; auth: string }>();
     for (const s of subs) {
-      const status = await sendPush(s, { title: "Today", body: morningBody(todo, today.digest ? today.digest.highlights.length : null), url: "/today" }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
+      const status = await sendPush(s, { title: "today", body: morningBody(todo, today.digest ? today.digest.highlights.length : null), url: "/today" }, env.VAPID_JWK, env.VAPID_SUBJECT ?? "mailto:admin@example.com").catch((e) => { console.error("push failed", e); return 0; });
       if (status === 404 || status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(s.endpoint).run();
       else if (status >= 200 && status < 300) sent++;
     }

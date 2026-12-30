@@ -24,7 +24,7 @@ Save a thought or screenshot in about two taps or keys, then get one evening pus
 
 ```
 iPhone, Android ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)
-Windows, Mac ────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from Later"
+Windows, Mac ────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from later"
 (paste / Enter)  ┘   JSON API + HTML    └─ D1: jots, devices, push subscriptions,
                           ▲                         check-offs, day's digest
             one long random key per device
@@ -32,11 +32,11 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
        daily digest ── PUT /api/today/digest (DIGEST_TOKEN)
 ```
 
-- **One screen:** a box, `+ Screenshot` and `jot`. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
-- **Back tonight** holds new jots and ladder jots that came due. **Later** holds parked ones. Each has Done and Later.
+- **One screen:** a box, `screenshot` and `jot`. A `jot` and `today` row sits at the top of every page, and `setup` and the reminder state sit in the footer. The look follows the system light or dark setting. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
+- **back tonight** holds new jots and ladder jots that came due. **later** holds parked ones. Each has `done` and `later`.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
-- **Today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
-- **Morning push:** 7:15 AM in the device's time zone, "Good morning. 4 to do, 4 highlights.", opening `/today`. Skipped once everything is checked.
+- **today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
+- **Morning push:** 7:15 AM in the device's time zone, "good morning. 4 to do, 4 highlights.", opening `/today`. Skipped once everything is checked.
 - **Evening review:** one push per device at its review time (9 PM, in the device's own time zone) with today's open jots and ladder jots due.
 
 ## Layout
@@ -72,7 +72,7 @@ Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link
 ```
 
-The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, jot and jot a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+J shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
+The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, jot and jot a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+J shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap `turn on reminders` in the app.
 
 The daily digest sender fills the Today page with one call. The day is the America/New_York date, and `why` is optional:
 

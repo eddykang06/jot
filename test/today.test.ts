@@ -34,25 +34,25 @@ describe("today view", () => {
   it("lists the four items in order with sublines from the digest", () => {
     const t = buildToday("2026-12-29", new Set(["water"]), days(), digest);
     expect(t.items.map((i) => [i.label, i.done])).toEqual([
-      ["Sip of cold water", true], ["Skincare", false], ["Read today's highlights", false], ["Morning walk", false],
+      ["sip of cold water", true], ["skincare", false], ["read today's highlights", false], ["morning walk", false],
     ]);
-    expect(t.items[1].sub).toBe("Cleanse, moisturize, sunscreen");
+    expect(t.items[1].sub).toBe("cleanse, moisturize, sunscreen");
     expect(t.items[2].sub).toBe("1 highlight");
-    expect(t.items[3].sub).toBe("Cambridge, MA: 34°F, clear");
+    expect(t.items[3].sub).toBe("cambridge, ma: 34°F, clear");
   });
   it("says so when the digest has not arrived", () => {
     const t = buildToday("2026-12-29", new Set(), days(), null);
     expect(t.digest).toBeNull();
-    expect(t.items[2].sub).toBe("Not arrived yet");
+    expect(t.items[2].sub).toBe("not arrived yet");
   });
 });
 
-// Intent: push body like 'Good morning. 4 to do, 4 highlights.' at 7:15 in the device's time zone.
+// Intent: push body like 'good morning. 4 to do, 4 highlights.' at 7:15 in the device's time zone.
 describe("morning push", () => {
   it("words the body", () => {
-    expect(morningBody(4, 4)).toBe("Good morning. 4 to do, 4 highlights.");
-    expect(morningBody(3, 1)).toBe("Good morning. 3 to do, 1 highlight.");
-    expect(morningBody(2, null)).toBe("Good morning. 2 to do.");
+    expect(morningBody(4, 4)).toBe("good morning. 4 to do, 4 highlights.");
+    expect(morningBody(3, 1)).toBe("good morning. 3 to do, 1 highlight.");
+    expect(morningBody(2, null)).toBe("good morning. 2 to do.");
   });
   it("is due at 7:15 local, once a day, not before", () => {
     // 2026-12-29 12:20 UTC is 7:20 AM in Boston.

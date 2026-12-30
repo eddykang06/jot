@@ -2,12 +2,12 @@ import { localClock } from "./remind";
 
 /** Routine items in display order. Edit here; ids are stored with each check-off. */
 export const ROUTINE = [
-  { id: "water", label: "Sip of cold water" },
-  { id: "skincare", label: "Skincare" },
-  { id: "highlights", label: "Read today's highlights" },
-  { id: "walk", label: "Morning walk" },
+  { id: "water", label: "sip of cold water" },
+  { id: "skincare", label: "skincare" },
+  { id: "highlights", label: "read today's highlights" },
+  { id: "walk", label: "morning walk" },
 ] as const;
-export const SKINCARE_STEPS = "Cleanse, moisturize, sunscreen";
+export const SKINCARE_STEPS = "cleanse, moisturize, sunscreen";
 export const EMAIL_URL = "https://mail.google.com/mail/u/0/#inbox";
 /** Days, and so streaks, always follow Cambridge, MA. */
 export const TZ = "America/New_York";
@@ -45,8 +45,8 @@ export function buildToday(day: string, checked: Set<string>, complete: Set<stri
     skincare: { sub: SKINCARE_STEPS },
     highlights: digest
       ? { sub: count(digest.highlights.length), link: EMAIL_URL }
-      : { sub: "Not arrived yet", link: EMAIL_URL },
-    walk: { sub: digest?.weather ? `Cambridge, MA: ${digest.weather}` : "Forecast comes with the digest" },
+      : { sub: "not arrived yet", link: EMAIL_URL },
+    walk: { sub: digest?.weather ? `cambridge, ma: ${digest.weather}` : "forecast comes with the digest" },
   };
   return {
     day,
@@ -60,7 +60,7 @@ export function buildToday(day: string, checked: Set<string>, complete: Set<stri
 export function morningBody(todo: number, highlights: number | null): string {
   const parts = [`${todo} to do`];
   if (highlights !== null) parts.push(count(highlights));
-  return `Good morning. ${parts.join(", ")}.`;
+  return `good morning. ${parts.join(", ")}.`;
 }
 
 /** Validates the digest PUT body; returns the digest and its day, or an error message. */

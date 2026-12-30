@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import { chromium } from "playwright";
 
-const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
+// A port the system says is free, so runs from other checkouts on the same computer cannot answer this one.
+const PORT = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));

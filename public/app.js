@@ -25,29 +25,47 @@ async function shrink(blob, max = 1600) {
 // or a retry after a lost answer, save the same jot once.
 let draft = crypto.randomUUID();
 box.addEventListener("input", () => { draft = crypto.randomUUID(); });
-const sending = new Set();
+
+// Each jot is kept on this device, under its key, before it is sent, so a failed or offline save cannot lose it.
+const QUEUE = "unsent";
 
 async function save({ text = "", image = null, key = crypto.randomUUID() }) {
-  if (sending.has(key)) return;
-  sending.add(key);
   say("saving…");
   try {
     const body = image ? await shrink(image) : text;
-    const res = await api("/api/dumps", {
-      method: "POST",
-      headers: { "Idempotency-Key": key, ...(image ? { "Content-Type": "image/jpeg", "X-Text": encodeURIComponent(text) } : { "Content-Type": "text/plain" }) },
-      body,
-    });
-    if (!res.ok) throw new Error((await res.json()).error);
-    say("saved");
+    const headers = { "Idempotency-Key": key, ...(image ? { "Content-Type": "image/jpeg", "X-Text": encodeURIComponent(text) } : { "Content-Type": "text/plain" }) };
+    await (await caches.open(QUEUE)).put(`/unsent/${key}`, new Response(body, { headers }));
     box.value = "";
     draft = crypto.randomUUID();
-    load();
   } catch (e) {
-    say(`not saved: ${e.message.toLowerCase()}`);
-  } finally {
-    sending.delete(key);
+    return say(`not saved: ${e.message.toLowerCase()}`);
   }
+  flush();
+}
+
+// Sends what waits, then shows the list. One sender at a time, across tabs too, so a waiting jot is sent once.
+const flush = () => (navigator.locks?.request(QUEUE, send) ?? send()).catch(console.error).then(load);
+
+async function send() {
+  const q = await caches.open(QUEUE);
+  let note = "";
+  for (const req of await q.keys()) {
+    const r = await q.match(req), headers = Object.fromEntries(r.headers), body = await r.blob();
+    const res = await api("/api/dumps", { method: "POST", headers, body }).catch(() => null);
+    // jot is out of reach, so this jot and the rest wait for the next try.
+    if (!res) return offline();
+    await q.delete(req);
+    if (res.ok) { note ||= "saved"; continue; }
+    // jot answered and refused it, so its words go back in the box to fix or send again.
+    box.value = [box.value, "x-text" in headers ? decodeURIComponent(headers["x-text"]) : await body.text()].filter(Boolean).join("\n");
+    note = `not saved: ${String((await res.json().catch(() => ({}))).error ?? res.status).toLowerCase()}`;
+  }
+  if (note) say(note);
+}
+
+async function offline() {
+  const n = (await (await caches.open(QUEUE)).keys()).length;
+  say(n ? `offline. ${n === 1 ? "1 jot" : `${n} jots`} will send when you're back.` : "offline.");
 }
 
 const imageFrom = (items) => [...items].find((i) => i.type?.startsWith("image/"));
@@ -110,7 +128,8 @@ function render(ul, dumps) {
 }
 
 async function load() {
-  const res = await api("/api/dumps");
+  const res = await api("/api/dumps").catch(() => null);
+  if (!res) return offline();
   if (res.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return; }
   const { tonight, later } = await res.json();
   render($("tonight"), tonight);
@@ -146,4 +165,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 // A hotkey relaunch focuses the existing window instead of opening another.
 window.launchQueue?.setConsumer(() => box.focus());
 if (matchMedia("(pointer: fine)").matches) box.focus();
-load();
+addEventListener("online", () => { say(""); flush(); });
+// iOS may freeze the app through a reconnect, so coming back to it also sends what waits.
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && flush());
+flush();

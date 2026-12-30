@@ -42,18 +42,23 @@ function render(t) {
   }
 }
 
+/** Shows the server's answer, and says whether there was one: offline or refused gives false. */
 async function load(init, path = "/api/today") {
-  const res = await api(path, init);
-  if (res.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return; }
-  if (!res.ok) { $("status").textContent = "could not load today."; return; }
+  const res = await api(path, init).catch(() => null);
+  if (res?.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return true; }
+  if (!res?.ok) return false;
   $("status").textContent = "";
   const t = await res.json();
+  for (const i of t.items) kept.set(i.id, i.done);
   // An answer that arrives while taps wait to send is already out of date and would undo them on screen.
   if (!queued.size) render(t);
+  return true;
 }
 
 // One tick request at a time, each sent after the last one's answer, so the screen ends on the server's latest state.
 const queued = new Map();
+// Each item's state in the server's latest answer, which a tick that fails to save goes back to.
+const kept = new Map();
 let sending = false;
 async function toggle(item, done) {
   queued.set(item, done);
@@ -63,7 +68,9 @@ async function toggle(item, done) {
     while (queued.size) {
       const [id, d] = queued.entries().next().value;
       queued.delete(id);
-      await load({ method: "POST", body: JSON.stringify({ item: id, done: d }) }, "/api/today/check");
+      if (await load({ method: "POST", body: JSON.stringify({ item: id, done: d }) }, "/api/today/check") || queued.has(id)) continue;
+      $("routine").querySelector(`[data-id="${id}"] input`).checked = kept.get(id);
+      $("status").textContent = "not saved. try again.";
     }
   } finally {
     sending = false;
@@ -71,4 +78,4 @@ async function toggle(item, done) {
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
-load();
+load().then((ok) => ok || ($("status").textContent = "could not load today."));

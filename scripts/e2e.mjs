@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import jsQR from "jsqr";
+import { chromium } from "playwright";
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
@@ -227,6 +228,55 @@ try {
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(received.length, 2, "morning push not repeated the same day");
   console.log("today-page ok:", mPlain);
+
+  // Intent (keep jots and ticks safe when the network fails), in headless Chromium: jot opens offline, a jot saved
+  // offline sends when the network returns, a refused share stays in the box, and a tick that fails to save is undone.
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    await ctx.addInitScript((k) => localStorage.setItem("qd-key", k), key);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(5000);
+    const statusIs = (text) => page.waitForFunction((t) => document.getElementById("status").textContent === t, text);
+    const texts = async () => { const l = await (await fetch(BASE + "/api/dumps", { headers: auth })).json(); return [...l.tonight, ...l.later].map((x) => x.text); };
+    await page.goto(BASE + "/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await page.fill("#box", "jotted offline");
+    await page.click("button.primary");
+    await statusIs("offline. 1 jot will send when you're back.");
+    await page.reload();
+    await statusIs("offline. 1 jot will send when you're back.");
+    await ctx.setOffline(false);
+    await statusIs("saved");
+    assert.ok((await texts()).includes("jotted offline"), "the waiting jot is sent once the network returns");
+    // jot stores this save, but its answer is lost on the way back, so the jot waits and is sent again with its key.
+    await page.route("**/api/dumps", async (r) => { if (r.request().method() !== "POST") return r.continue(); await r.fetch(); await r.abort("internetdisconnected"); });
+    await page.fill("#box", "answer lost");
+    await page.click("button.primary");
+    await statusIs("offline. 1 jot will send when you're back.");
+    await page.unroute("**/api/dumps");
+    await ctx.setOffline(true);
+    await ctx.setOffline(false);
+    await statusIs("saved");
+    assert.equal((await texts()).filter((t) => t === "answer lost").length, 1, "a resent jot is stored once");
+    await page.route("**/api/dumps", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 503, json: { error: "Service unavailable" } }) : r.continue()));
+    await page.goto(BASE + "/?title=&text=a+shared+link&url=https%3A%2F%2Fexample.com");
+    await statusIs("not saved: service unavailable");
+    assert.equal(await page.inputValue("#box"), "a shared link\nhttps://example.com", "a refused share stays in the box");
+    await page.unroute("**/api/dumps");
+    await page.goto(BASE + "/today");
+    await page.waitForSelector("#routine input");
+    await ctx.setOffline(true);
+    await page.click("#routine input");
+    await statusIs("not saved. try again.");
+    assert.equal(await page.isChecked("#routine input"), false, "a tick that fails to save is undone");
+    await page.reload();
+    await statusIs("could not load today.");
+  } finally {
+    await browser.close();
+  }
+  console.log("offline-safe ok");
   console.log("E2E PASS");
 } finally {
   stop(); fake.close();

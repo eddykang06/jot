@@ -20,19 +20,23 @@
 
 <h3 align="center">Where your random ideas go.</h3>
 
-Save a thought or screenshot in about two taps or keys, then get one evening push with what is still open.
+Save a thought or screenshot in about two taps or keys, then get one evening push with what is still open. A Today page holds the morning routine as check-offs next to the day's digest highlights.
 
 ```
 iPhone, Android ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)
 Windows, Mac ────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from Later"
-(paste / Enter)  ┘   JSON API + HTML    └─ D1: dumps, devices, push subscriptions
-                          ▲
+(paste / Enter)  ┘   JSON API + HTML    └─ D1: dumps, devices, push subscriptions,
+                          ▲                         check-offs, day's digest
             one long random key per device
+                          ▲
+       daily digest ── PUT /api/today/digest (DIGEST_TOKEN)
 ```
 
 - **One screen:** a box, `+ Screenshot` and `Dump`. Paste or drop an image and it saves at once; Enter saves text. Screenshots are shrunk in the browser before upload.
 - **Back tonight** holds new dumps and ladder dumps that came due. **Later** holds parked ones. Each has Done and Later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
+- **Today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked; days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
+- **Morning push:** 7:15 AM in the device's time zone, "Good morning. 4 to do, 4 highlights.", opening `/today`. Skipped once everything is checked.
 - **Evening review:** one push per device at its review time (9 PM, in the device's own time zone) with today's open dumps and ladder dumps due.
 
 ## Layout
@@ -40,9 +44,10 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
 | Path | Purpose |
 | --- | --- |
 | `src/index.ts` | Worker: JSON API, setup links, cron entry |
-| `src/ladder.ts`, `src/remind.ts` | Later ladder and review-time rules |
+| `src/ladder.ts`, `src/remind.ts` | Later ladder and push-time rules |
+| `src/today.ts` | Routine items, streak, digest validation, morning push text |
 | `src/push.ts` | Web Push encryption and VAPID signing (WebCrypto only) |
-| `public/` | The app: HTML, CSS, JS, service worker, manifest, `/setup` page |
+| `public/` | The app: dump page, `/today` page, CSS, service worker, manifest, `/setup` page |
 | `migrations/` | D1 schema |
 | `test/`, `scripts/e2e.mjs` | Unit tests; end-to-end run against `wrangler dev` |
 
@@ -56,6 +61,7 @@ npm install
 npx wrangler login                      # or set CLOUDFLARE_API_TOKEN
 npm run keys | npx wrangler secret put VAPID_JWK
 openssl rand -hex 24 | tee /dev/stderr | npx wrangler secret put ADMIN_TOKEN   # keep the printed token
+openssl rand -hex 24 | tee /dev/stderr | npx wrangler secret put DIGEST_TOKEN  # for the digest sender, never ADMIN_TOKEN
 npx wrangler deploy                     # creates the D1 database on first run
 npm run migrate
 ```
@@ -67,5 +73,12 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.worke
 ```
 
 The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, Dump and Dump a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+D shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
+
+The daily digest sender fills the Today page with one call (day is the America/New_York date; `why` is optional):
+
+```sh
+curl -X PUT -H "Authorization: Bearer $DIGEST_TOKEN" https://<your-worker>.workers.dev/api/today/digest \
+  -d '{"day":"2026-12-30","weather":"34°F, clear","highlights":[{"section":"News","title":"Headline","url":"https://example.com","why":"Why it matters"}]}'
+```
 
 Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`.

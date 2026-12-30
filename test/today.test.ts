@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildToday, morningBody, parseDigest, streak, todayDate, week } from "../src/today";
+import { buildToday, morningBody, streak, todayDate, week } from "../src/today";
 import { dueDate } from "../src/remind";
 
 const days = (...d: string[]) => new Set(d);
@@ -28,9 +28,9 @@ describe("streak and week", () => {
   });
 });
 
-// Intent: routine order and sublines (skincare steps, highlight count with email link, Cambridge forecast).
+// Intent: routine order and sublines (skincare steps, highlight count, Cambridge forecast).
 describe("today view", () => {
-  const digest = { weather: "34°F, clear", highlights: [{ section: "News", title: "A headline", url: "https://example.com/a", why: "Matters" }] };
+  const digest = { weather: "34°F, clear", highlights: [{ section: "News", title: "A headline", url: "https://example.com/a" }] };
   it("lists the four items in order with sublines from the digest", () => {
     const t = buildToday("2026-12-29", new Set(["water"]), days(), digest);
     expect(t.items.map((i) => [i.label, i.done])).toEqual([
@@ -40,10 +40,10 @@ describe("today view", () => {
     expect(t.items[2].sub).toBe("1 highlight");
     expect(t.items[3].sub).toBe("cambridge, ma: 34°F, clear");
   });
-  it("says so when the digest has not arrived", () => {
+  it("says so when the digest is not built yet", () => {
     const t = buildToday("2026-12-29", new Set(), days(), null);
     expect(t.digest).toBeNull();
-    expect(t.items[2].sub).toBe("not arrived yet");
+    expect(t.items[2].sub).toBe("not built yet");
   });
 });
 
@@ -61,20 +61,5 @@ describe("morning push", () => {
     expect(dueDate("America/New_York", "07:15", "2026-12-29", t)).toBeNull();
     expect(dueDate("America/New_York", "07:15", null, Date.UTC(2026, 11, 29, 12, 10))).toBeNull();
     expect(dueDate("Europe/Berlin", "07:15", null, t)).toBeNull();
-  });
-});
-
-// Intent: PUT /api/today/digest takes {day, weather, highlights:[{section,title,url,why?}]}.
-describe("digest body", () => {
-  const ok = { day: "2026-12-29", weather: "34°F", highlights: [{ section: "News", title: "T", url: "https://e.com", why: "because" }, { section: "Finance", title: "U", url: "http://e.com/u" }] };
-  it("accepts the documented shape and keeps why only when sent", () => {
-    const p = parseDigest(ok);
-    expect(p).toEqual({ day: "2026-12-29", digest: { weather: "34°F", highlights: ok.highlights } });
-  });
-  it("rejects bad days, missing fields and non-http urls", () => {
-    expect(parseDigest({ ...ok, day: "today" })).toMatch(/day/);
-    expect(parseDigest({ ...ok, highlights: [{ section: "News", title: "T" }] })).toMatch(/section, title and url/);
-    expect(parseDigest({ ...ok, highlights: [{ section: "News", title: "T", url: "javascript:alert(1)" }] })).toMatch(/http/);
-    expect(parseDigest(null)).toMatch(/day/);
   });
 });

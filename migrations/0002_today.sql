@@ -1,4 +1,4 @@
--- The day's digest, one row per America/New_York date (PUT /api/today/digest overwrites it).
+-- The day's digest, one row per America/New_York date (the cron builds it, see src/digest.ts).
 CREATE TABLE digests (
   day TEXT PRIMARY KEY,
   weather TEXT NOT NULL DEFAULT '',

@@ -1,5 +1,5 @@
 // End-to-end run against `wrangler dev` with a local D1: node scripts/e2e.mjs
-import { spawn, execSync } from "node:child_process";
+import { spawn, execSync, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { webcrypto as c, createECDH, hkdfSync, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,12 +7,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
-const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex"), DIGEST = "digest-" + randomBytes(8).toString("hex");
+const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
-const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `DIGEST_TOKEN:${DIGEST}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
+const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
 execSync(`npx wrangler d1 migrations apply jot --local --persist-to ${state}`, { stdio: "ignore" });
+// A row for today keeps the cron from building a digest from live feeds, so this run stays offline.
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format();
+const seeded = [{ section: "news", title: "A headline", url: "https://example.com/a" }, { section: "finance", title: "Another", url: "https://example.com/b" }];
+execFileSync("npx", ["wrangler", "d1", "execute", "jot", "--local", "--persist-to", state, "--command",
+  `INSERT INTO digests (day, weather, highlights, received_at) VALUES ('${day}', '34°F, clear', '${JSON.stringify(seeded)}', 0)`], { stdio: "ignore" });
 const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--persist-to", state, ...vars], { stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); };
 process.on("exit", stop);
@@ -117,25 +122,16 @@ try {
   assert.equal(received.length, 1, "not repeated the same local day");
   console.log("evening-review ok:", plain);
 
-  // today-page: check-offs, streak, digest under its own token, morning push
+  // today-page: check-offs, streak, digest shown, morning push
   const getToday = async () => (await fetch(BASE + "/api/today", { headers: auth })).json();
   assert.equal((await fetch(BASE + "/api/today")).status, 401);
   assert.equal((await fetch(BASE + "/today", { redirect: "manual" })).status, 200);
   let today = await getToday();
   assert.deepEqual(today.items.map((i) => i.label), ["sip of cold water", "skincare", "read today's highlights", "morning walk"]);
-  assert.equal(today.digest, null);
-  const digest = { day: today.day, weather: "34°F, clear", highlights: [
-    { section: "News", title: "A headline", url: "https://example.com/a", why: "Why it matters" },
-    { section: "Finance", title: "Another", url: "https://example.com/b" },
-  ] };
-  const put = (token, body) => fetch(BASE + "/api/today/digest", { method: "PUT", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
-  assert.equal((await put(ADMIN, digest)).status, 401, "ADMIN_TOKEN cannot put a digest");
-  assert.equal((await put(key, digest)).status, 401, "a device key cannot put a digest");
-  assert.equal((await put(DIGEST, { ...digest, day: "soon" })).status, 400);
-  assert.equal((await put(DIGEST, digest)).status, 200);
-  today = await getToday();
-  assert.equal(today.digest.highlights.length, 2);
+  assert.deepEqual(today.digest, { weather: "34°F, clear", highlights: seeded });
+  assert.equal(today.items[2].sub, "2 highlights");
   assert.equal(today.items[3].sub, "cambridge, ma: 34°F, clear");
+  assert.equal((await fetch(BASE + "/api/today/digest", { method: "PUT", headers: auth, body: "{}" })).status, 404, "no endpoint takes a digest");
   const check = (item, done) => post("/api/today/check", JSON.stringify({ item, done }), auth).then((r) => r.json());
   assert.equal((await post("/api/today/check", JSON.stringify({ item: "nap", done: true }), auth)).status, 400);
   await check("water", true);

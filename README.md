@@ -1,4 +1,4 @@
-<h1 align="center">Jot</h1>
+<h1 align="center">jot</h1>
 
 <p align="center">
   <a href="https://jot.qd-964695.workers.dev"
@@ -32,7 +32,7 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
        daily digest ── PUT /api/today/digest (DIGEST_TOKEN)
 ```
 
-- **One screen:** a box, `+ Screenshot` and `Jot`. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
+- **One screen:** a box, `+ Screenshot` and `jot`. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
 - **Back tonight** holds new jots and ladder jots that came due. **Later** holds parked ones. Each has Done and Later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
 - **Today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
@@ -72,7 +72,7 @@ Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link
 ```
 
-The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, Jot and Jot a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+J shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
+The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, jot and jot a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+J shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
 
 The daily digest sender fills the Today page with one call. The day is the America/New_York date, and `why` is optional:
 

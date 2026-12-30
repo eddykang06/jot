@@ -36,7 +36,7 @@ try {
   // The setup page must load directly, not redirect.
   const page = await fetch(BASE + "/setup", { redirect: "manual" });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Jot setup/);
+  assert.match(await page.text(), /jot setup/);
   assert.equal((await fetch(BASE + "/", { redirect: "manual" })).status, 200);
 
   // setup-key

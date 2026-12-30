@@ -25,15 +25,15 @@ Save a thought or screenshot in about two taps or keys, then get one evening pus
 ```
 iPhone, Android ─┐                      ┌─ cron every 15 min ─ Web Push (VAPID)
 Windows, Mac ────┼─► Cloudflare Worker ─┤                      "3 to look at, 1 back from later"
-(paste / Enter)  ┘   JSON API + HTML    └─ D1: jots, devices, push subscriptions,
-                          ▲                         check-offs, day's digest
-            one long random key per device
+(paste / Enter)  ┘   JSON API + HTML    ├─ KV: screenshots
+                          ▲             └─ D1: jots, devices, push subscriptions,
+            one long random key per device          check-offs, day's digest
                           ▲
         feeds, weather ── built by its own hourly cron from 6:45 AM ET
 ```
 
 - **One screen:** a box, `screenshot` and `jot`. A `jot` and `today` row sits at the top of every page, and `setup` and the reminder state sit in the footer. The look follows the system light or dark setting. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
-- **back tonight** holds new jots and ladder jots that came due. **later** holds parked ones. Each has `done` and `later`.
+- **back tonight** holds new jots and ladder jots that came due. **later** holds parked ones. Each has `done` and `later`. A done jot's screenshot is deleted 30 days later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
 - **today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights, linked headlines grouped under section labels. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
 - **Daily digest:** a cron of its own, hourly at :45, builds it from 6:45 AM America/New_York, so a build that runs long never holds up a push. Later runs retry only if nothing was stored. Each section takes the newest unseen item of each source in turn, up to 3 links a section, and skips anything shown in the last 7 days. A source that fails is logged and skipped. Edit sources, look-backs and the 3 in `src/digest.ts`.
@@ -65,7 +65,7 @@ npm install
 npx wrangler login                      # or set CLOUDFLARE_API_TOKEN
 npm run keys | npx wrangler secret put VAPID_JWK
 openssl rand -hex 24 | tee /dev/stderr | npx wrangler secret put ADMIN_TOKEN   # keep the printed token
-npx wrangler deploy                     # creates the D1 database on first run
+npx wrangler deploy                     # creates the D1 database and KV namespace on first run
 npm run migrate
 ```
 

@@ -6,13 +6,16 @@ import { sendPush, vapidPublicKey, b64u } from "./push";
 import { renderSVG } from "uqr";
 
 interface Env {
-  DB: D1Database; ASSETS: Fetcher;
+  DB: D1Database; IMAGES: KVNamespace; ASSETS: Fetcher;
   ADMIN_TOKEN: string; VAPID_JWK: string; VAPID_SUBJECT?: string;
 }
 interface Device { id: number; tz: string; review_time: string; last_review_date: string | null; morning_time: string; last_morning_date: string | null }
 interface Dump extends Rung { id: number; text: string; mime: string | null; created_at: number }
 
-const MAX_IMAGE = 1_500_000; // D1 rows stop at 2 MB
+// Clients shrink a screenshot to about 200 KB. The cap stops a raw upload from eating KV's free 1 GB.
+const MAX_IMAGE = 1_500_000;
+// Seconds, KV's unit. A done jot is never shown again, but its image stays this long so a mistaken done can be undone by hand.
+const DONE_IMAGE_TTL = 30 * 86_400;
 // A day, so a link sent to someone still works when they get to it. It works once.
 const LINK_TTL = 24 * 3_600_000;
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -34,7 +37,7 @@ async function authDevice(req: Request, env: Env): Promise<Device | null> {
     .bind(await sha256(key)).first<Device>();
 }
 
-const COLS = "id, text, mime, status, rung, due_at, created_at, image IS NOT NULL AS has_image";
+const COLS = "id, text, mime, status, rung, due_at, created_at, mime IS NOT NULL AS has_image";
 
 async function listDumps(env: Env) {
   const now = Date.now();
@@ -101,17 +104,30 @@ async function createDump(req: Request, env: Env): Promise<Response> {
   }
   text = text.trim().slice(0, 10_000);
   if (!text && !image) return err(400, "Nothing to save");
-  const r = await env.DB.prepare("INSERT INTO dumps (text, image, mime, created_at) VALUES (?, ?, ?, ?) RETURNING id")
-    // D1 stores a BLOB only when bound as a plain number array; an ArrayBuffer is stringified.
-    .bind(text, image && Array.from(new Uint8Array(image)), image ? type : null, Date.now()).first<{ id: number }>();
-  return json({ id: r!.id }, 201);
+  const { id } = (await env.DB.prepare("INSERT INTO dumps (text, mime, created_at) VALUES (?, ?, ?) RETURNING id")
+    .bind(text, image ? type : null, Date.now()).first<{ id: number }>())!;
+  // KV takes the bytes as they are. D1's binding would send each byte as a JSON number, far over the Free plan's 10 ms of CPU.
+  if (image) {
+    try {
+      await env.IMAGES.put(String(id), image);
+    } catch (e) {
+      // The row came first for its id. Taking it back out keeps a jot from pointing at a missing image.
+      console.error("image not stored", e);
+      await env.DB.prepare("DELETE FROM dumps WHERE id = ?").bind(id).run();
+      return err(500, "Couldn't store the image");
+    }
+  }
+  return json({ id }, 201);
 }
 
 async function mutate(env: Env, id: number, action: string): Promise<Response> {
-  const row = await env.DB.prepare("SELECT rung FROM dumps WHERE id = ?").bind(id).first<{ rung: number }>();
+  const row = await env.DB.prepare("SELECT rung, mime FROM dumps WHERE id = ?").bind(id).first<{ rung: number; mime: string | null }>();
   if (!row) return err(404, "No such dump");
   if (action === "done") {
     await env.DB.prepare("UPDATE dumps SET status = 'done', due_at = NULL WHERE id = ?").bind(id).run();
+    // KV sets an expiry only on a write, so the image is written again with one.
+    const image = row.mime && (await env.IMAGES.get(String(id), "arrayBuffer"));
+    if (image) await env.IMAGES.put(String(id), image, { expirationTtl: DONE_IMAGE_TTL });
   } else {
     const n = later(Date.now(), row.rung);
     await env.DB.prepare("UPDATE dumps SET status = ?, rung = ?, due_at = ? WHERE id = ?").bind(n.status, n.rung, n.due_at, id).run();
@@ -185,8 +201,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (m) {
     const id = Number(m[1]);
     if (m[2] === "image" && method === "GET") {
-      const r = await env.DB.prepare("SELECT image, mime FROM dumps WHERE id = ?").bind(id).first<{ image: number[] | null; mime: string }>();
-      return r?.image ? new Response(Uint8Array.from(r.image), { headers: { "Content-Type": r.mime, "Cache-Control": "private, max-age=31536000" } }) : err(404, "No image");
+      const [r, image] = await Promise.all([
+        env.DB.prepare("SELECT mime FROM dumps WHERE id = ?").bind(id).first<{ mime: string | null }>(),
+        env.IMAGES.get(String(id), "stream"),
+      ]);
+      return r?.mime && image ? new Response(image, { headers: { "Content-Type": r.mime, "Cache-Control": "private, max-age=31536000" } }) : err(404, "No image");
     }
     if ((m[2] === "done" || m[2] === "later") && method === "POST") return mutate(env, id, m[2]);
   }

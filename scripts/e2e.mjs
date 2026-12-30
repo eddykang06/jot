@@ -2,7 +2,7 @@
 import { spawn, execSync, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { webcrypto as c, createECDH, hkdfSync, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -113,12 +113,20 @@ try {
   assert.equal((await post("/api/dumps", "  ", { ...auth, "Content-Type": "text/plain" })).status, 400);
   const png = Buffer.alloc(1_600_000, 1);
   assert.equal((await post("/api/dumps", png, { ...auth, "Content-Type": "image/jpeg" })).status, 413);
-  const img = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64");
-  const ir = await post("/api/dumps", img, { ...auth, "Content-Type": "image/jpeg", "X-Text": encodeURIComponent("receipt") });
+  const img = readFileSync(new URL("../docs/setup-back-tap.png", import.meta.url));
+  const ir = await post("/api/dumps", img, { ...auth, "Content-Type": "image/png", "X-Text": encodeURIComponent("receipt") });
   assert.equal(ir.status, 201);
   const { id: imgId } = await ir.json();
   const got = await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth });
+  assert.equal(got.headers.get("Content-Type"), "image/png");
   assert.deepEqual(Buffer.from(await got.arrayBuffer()), img);
+  // Screenshots live in KV. Seconds until each one expires, or undefined for one kept for good.
+  const expiresIn = (id) => {
+    const keys = JSON.parse(execFileSync("npx", ["wrangler", "kv", "key", "list", "--binding", "IMAGES", "--local", "--persist-to", state], { encoding: "utf8" }));
+    const { expiration } = keys.find((k) => k.name === String(id));
+    return expiration && expiration - Date.now() / 1000;
+  };
+  assert.equal(expiresIn(imgId), undefined, "an open jot keeps its screenshot");
   let list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
   assert.equal(list.tonight.length, 2);
   assert.equal(list.later.length, 0);
@@ -137,6 +145,9 @@ try {
   await post(`/api/dumps/${imgId}/done`, "", auth);
   list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
   assert.equal(list.tonight.length, 0);
+  // Intent (done jots stop filling storage): a done jot's screenshot goes 30 days later.
+  const left = expiresIn(imgId);
+  assert.ok(Math.abs(left - 30 * 86400) < 120, `done screenshot expires in ${left} s`);
   console.log("ladder and done ok");
 
   // evening-review: one push at the device's review time, decryptable, not repeated

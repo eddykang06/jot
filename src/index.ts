@@ -104,34 +104,54 @@ async function createDump(req: Request, env: Env): Promise<Response> {
   }
   text = text.trim().slice(0, 10_000);
   if (!text && !image) return err(400, "Nothing to save");
-  const { id } = (await env.DB.prepare("INSERT INTO dumps (text, mime, created_at) VALUES (?, ?, ?) RETURNING id")
-    .bind(text, image ? type : null, Date.now()).first<{ id: number }>())!;
+  const key = req.headers.get("Idempotency-Key")?.slice(0, 64) || null;
+  // A repeat of a save, such as a second Enter or a retry after a lost answer, carries the same Idempotency-Key.
+  // It inserts nothing and gets the first save's id, so only the first save writes the image or takes its row back out.
+  const row = await env.DB.prepare(
+    `INSERT INTO dumps (text, mime, created_at, idempotency_key) VALUES (?, ?, ?, ?)
+     ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+  ).bind(text, image ? type : null, Date.now(), key).first<{ id: number }>();
+  if (!row) {
+    const first = await env.DB.prepare("SELECT id FROM dumps WHERE idempotency_key = ?").bind(key).first<{ id: number }>();
+    // No row left means the first save's image write failed and took its row back out.
+    return first ? json({ id: first.id }, 201) : err(500, "Couldn't store the image");
+  }
   // KV takes the bytes as they are. D1's binding would send each byte as a JSON number, far over the Free plan's 10 ms of CPU.
   if (image) {
     try {
-      await env.IMAGES.put(String(id), image);
+      await env.IMAGES.put(String(row.id), image);
     } catch (e) {
       // The row came first for its id. Taking it back out keeps a jot from pointing at a missing image.
       console.error("image not stored", e);
-      await env.DB.prepare("DELETE FROM dumps WHERE id = ?").bind(id).run();
+      await env.DB.prepare("DELETE FROM dumps WHERE id = ?").bind(row.id).run();
       return err(500, "Couldn't store the image");
     }
   }
-  return json({ id }, 201);
+  return json({ id: row.id }, 201);
 }
 
-async function mutate(env: Env, id: number, action: string): Promise<Response> {
-  const row = await env.DB.prepare("SELECT rung, mime FROM dumps WHERE id = ?").bind(id).first<{ rung: number; mime: string | null }>();
-  if (!row) return err(404, "No such dump");
+/**
+ * Each move is one conditional write, so a double tap, a stale tab or a second device cannot move a jot twice
+ * or reopen a done one. later applies only while the jot is still on the rung the client saw.
+ */
+async function mutate(req: Request, env: Env, id: number, action: string): Promise<Response> {
+  let write: D1PreparedStatement;
   if (action === "done") {
-    await env.DB.prepare("UPDATE dumps SET status = 'done', due_at = NULL WHERE id = ?").bind(id).run();
-    // KV sets an expiry only on a write, so the image is written again with one.
-    const image = row.mime && (await env.IMAGES.get(String(id), "arrayBuffer"));
-    if (image) await env.IMAGES.put(String(id), image, { expirationTtl: DONE_IMAGE_TTL });
+    write = env.DB.prepare("UPDATE dumps SET status = 'done', due_at = NULL WHERE id = ? RETURNING mime").bind(id);
   } else {
-    const n = later(Date.now(), row.rung);
-    await env.DB.prepare("UPDATE dumps SET status = ?, rung = ?, due_at = ? WHERE id = ?").bind(n.status, n.rung, n.due_at, id).run();
+    const { rung } = (await req.json().catch(() => ({}))) as { rung?: unknown };
+    if (!Number.isInteger(rung)) return err(400, "Send the rung the jot is on");
+    const n = later(Date.now(), rung as number);
+    write = env.DB.prepare("UPDATE dumps SET status = ?, rung = ?, due_at = ? WHERE id = ? AND rung = ? AND status != 'done'")
+      .bind(n.status, n.rung, n.due_at, id, rung);
   }
+  const { meta, results } = await write.run<{ mime: string | null }>();
+  if (!meta.changes) {
+    return (await env.DB.prepare("SELECT 1 FROM dumps WHERE id = ?").bind(id).first()) ? err(409, "Jot already moved") : err(404, "No such dump");
+  }
+  // A done jot is never shown again. KV sets an expiry only on a write, so its image is written again with one.
+  const image = results[0]?.mime && (await env.IMAGES.get(String(id), "arrayBuffer"));
+  if (image) await env.IMAGES.put(String(id), image, { expirationTtl: DONE_IMAGE_TTL });
   return json({ ok: true });
 }
 
@@ -207,7 +227,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       ]);
       return r?.mime && image ? new Response(image, { headers: { "Content-Type": r.mime, "Cache-Control": "private, max-age=31536000" } }) : err(404, "No image");
     }
-    if ((m[2] === "done" || m[2] === "later") && method === "POST") return mutate(env, id, m[2]);
+    if ((m[2] === "done" || m[2] === "later") && method === "POST") return mutate(req, env, id, m[2]);
   }
   return err(404, "Not found");
 }

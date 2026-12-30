@@ -104,22 +104,31 @@ try {
   console.log("add-a-device ok");
 
   // save-text-fast
+  const draft = { ...auth, "Content-Type": "text/plain", "Idempotency-Key": "e2e-draft" };
   const t0 = performance.now();
-  const r = await post("/api/dumps", "check the flight price again", { ...auth, "Content-Type": "text/plain" });
+  const r = await post("/api/dumps", "check the flight price again", draft);
   const ms = performance.now() - t0;
   assert.equal(r.status, 201);
   assert.ok(ms < 1000, `save took ${ms} ms`);
   console.log(`save-text ok in ${Math.round(ms)} ms`);
+  // Intent (double taps act once): a second Enter during a slow save, or a retry, resends the draft's key and stores no copy.
+  const { id: textId } = await r.json();
+  assert.equal((await (await post("/api/dumps", "check the flight price again", draft)).json()).id, textId);
   assert.equal((await post("/api/dumps", "  ", { ...auth, "Content-Type": "text/plain" })).status, 400);
   const png = Buffer.alloc(1_600_000, 1);
   assert.equal((await post("/api/dumps", png, { ...auth, "Content-Type": "image/jpeg" })).status, 413);
   const img = readFileSync(new URL("../docs/setup-back-tap.png", import.meta.url));
-  const ir = await post("/api/dumps", img, { ...auth, "Content-Type": "image/png", "X-Text": encodeURIComponent("receipt") });
+  const shot = { ...auth, "Content-Type": "image/png", "X-Text": encodeURIComponent("receipt"), "Idempotency-Key": "e2e-shot" };
+  const ir = await post("/api/dumps", img, shot);
   assert.equal(ir.status, 201);
   const { id: imgId } = await ir.json();
   const got = await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth });
   assert.equal(got.headers.get("Content-Type"), "image/png");
   assert.deepEqual(Buffer.from(await got.arrayBuffer()), img);
+  // Intent (a repeat save never rewrites the first screenshot): a retry with the same key gets the first id, and its image stays.
+  const retry = await post("/api/dumps", readFileSync(new URL("../docs/setup-iphone.png", import.meta.url)), shot);
+  assert.equal((await retry.json()).id, imgId);
+  assert.deepEqual(Buffer.from(await (await fetch(`${BASE}/api/dumps/${imgId}/image`, { headers: auth })).arrayBuffer()), img);
   // Screenshots live in KV. Seconds until each one expires, or undefined for one kept for good.
   const expiresIn = (id) => {
     const keys = JSON.parse(execFileSync("npx", ["wrangler", "kv", "key", "list", "--binding", "IMAGES", "--local", "--persist-to", state], { encoding: "utf8" }));
@@ -131,18 +140,22 @@ try {
   assert.equal(list.tonight.length, 2);
   assert.equal(list.later.length, 0);
 
-  // ladder + done
-  const text = list.tonight.find((d) => d.text.startsWith("check"));
-  await post(`/api/dumps/${text.id}/later`, "", auth);
+  // ladder + done: later names the rung the jot was on when tapped
+  const later = (id, rung) => post(`/api/dumps/${id}/later`, JSON.stringify({ rung }), auth);
+  assert.equal((await later(textId, 0)).status, 200);
+  // Intent (double taps act once): the second tap of a double-click still names rung 0, so the jot moves one rung.
+  assert.equal((await later(textId, 0)).status, 409);
   list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
   const d1 = list.later[0];
   assert.equal(d1.rung, 1);
   assert.ok(Math.abs(d1.due_at - (Date.now() + 7 * 86400e3)) < 60e3);
-  await post(`/api/dumps/${text.id}/later`, "", auth);
-  await post(`/api/dumps/${text.id}/later`, "", auth);
+  await later(textId, 1);
+  await later(textId, 2);
   list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
   assert.equal(list.later[0].status, "someday");
   await post(`/api/dumps/${imgId}/done`, "", auth);
+  // Intent (double taps act once): later from a stale tab or another device cannot reopen a done jot.
+  assert.equal((await later(imgId, 0)).status, 409);
   list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
   assert.equal(list.tonight.length, 0);
   // Intent (done jots stop filling storage): a done jot's screenshot goes 30 days later.

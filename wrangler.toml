@@ -1,4 +1,4 @@
-name = "quick-dump"
+name = "jot"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
@@ -13,7 +13,7 @@ crons = ["*/15 * * * *"]
 # database_id is left out: `wrangler deploy` creates and binds the D1 database on first deploy.
 [[d1_databases]]
 binding = "DB"
-database_name = "quick-dump"
+database_name = "jot"
 migrations_dir = "migrations"
 
 # Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK. Variable: VAPID_SUBJECT (mailto: address).

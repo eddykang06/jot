@@ -12,7 +12,7 @@ const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.gener
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
 const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `DIGEST_TOKEN:${DIGEST}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
-execSync(`npx wrangler d1 migrations apply quick-dump --local --persist-to ${state}`, { stdio: "ignore" });
+execSync(`npx wrangler d1 migrations apply jot --local --persist-to ${state}`, { stdio: "ignore" });
 const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--persist-to", state, ...vars], { stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); };
 process.on("exit", stop);
@@ -36,7 +36,7 @@ try {
   // The setup page must load directly, not redirect.
   const page = await fetch(BASE + "/setup", { redirect: "manual" });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Dump setup/);
+  assert.match(await page.text(), /jot setup/);
   assert.equal((await fetch(BASE + "/", { redirect: "manual" })).status, 200);
 
   // setup-key

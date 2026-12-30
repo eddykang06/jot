@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dump setup</title>
+<title>jot setup</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
-  <h1>Dump setup</h1>
+  <h1>jot setup</h1>
   <p id="msg"></p>
   <form id="enter" hidden>
     <p>Already set up on another browser? Paste this device's key.</p>
@@ -18,33 +18,33 @@
   <div id="steps" hidden>
     <p>Address <code id="addr"></code> <button class="link" data-copy="addr">Copy</button></p>
     <p>Device key <code id="key"></code> <button class="link" data-copy="key">Copy</button></p>
-    <p><a href="/">Open Dump</a></p>
+    <p><a href="/">Open jot</a></p>
 
     <details><summary>iPhone</summary>
     <ol>
-      <li>Open the address in Safari, tap Share, then Add to Home Screen. Open Dump from the Home Screen: it asks for the device key, so paste the key shown above. Then tap Turn on reminders (needs iOS 16.4 or later).</li>
-      <li>Shortcuts, new shortcut named <b>Dump</b>: turn on Show in Share Sheet. Actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. If it has a value, Show Result; otherwise Show Notification "Dumped".</li>
-      <li>Shortcuts, new shortcut named <b>Dump a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. Then the same error check as above.</li>
-      <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs Dump, Triple Tap runs Dump a thought. Or set the Action button to Dump a thought.</li>
+      <li>Open the address in Safari, tap Share, then Add to Home Screen. Open jot from the Home Screen: it asks for the device key, so paste the key shown above. Then tap Turn on reminders (needs iOS 16.4 or later).</li>
+      <li>Shortcuts, new shortcut named <b>jot</b>: turn on Show in Share Sheet. Actions: use Shortcut Input if it has a value, otherwise Take Screenshot. Convert Image to JPEG. Resize Image, Longest Edge 1600. Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, header <code>Authorization</code> = <code>Bearer</code> and the device key, request body File with the image. Get Dictionary Value <code>error</code> from the result. If it has a value, Show Result; otherwise Show Notification "jotted".</li>
+      <li>Shortcuts, new shortcut named <b>jot a thought</b>: Ask for Input (Text), then Get Contents of URL: the address plus <code>/api/dumps</code>, method POST, the same header, request body File with the typed text. Then the same error check as above.</li>
+      <li>Settings, Accessibility, Touch, Back Tap: Double Tap runs jot, Triple Tap runs jot a thought. Or set the Action button to jot a thought.</li>
     </ol></details>
 
     <details><summary>Android</summary>
     <ol>
-      <li>Open the address in Chrome, menu, Install app. Open Dump and tap Turn on reminders.</li>
-      <li>In any app, Share, then Dump, saves the shared text or link. For a screenshot, open Dump and tap + Screenshot.</li>
+      <li>Open the address in Chrome, menu, Install app. Open jot and tap Turn on reminders.</li>
+      <li>In any app, Share, then jot, saves the shared text or link. For a screenshot, open jot and tap + Screenshot.</li>
     </ol></details>
 
     <details><summary>Windows</summary>
     <ol>
       <li>Open the address in Chrome or Edge, menu, Install page as app.</li>
-      <li>Right-click the new Dump shortcut, Properties, set Shortcut key to Ctrl+Alt+D. Pressing it focuses the one Dump window with the box ready.</li>
+      <li>Right-click the new jot shortcut, Properties, set Shortcut key to Ctrl+Alt+J. Pressing it focuses the one jot window with the box ready.</li>
       <li>Paste a screenshot (Win+Shift+S, then Ctrl+V) or type and press Enter.</li>
     </ol></details>
 
     <details><summary>Mac</summary>
     <ol>
       <li>Chrome: open the address, menu, Cast, save and share, Install page as app. Safari: open the address, then File, Add to Dock. Open it once and turn on reminders.</li>
-      <li>For a hotkey: Shortcuts app, new shortcut with the action Open App set to Dump, then in its details choose Add Keyboard Shortcut (for example Ctrl+Option+D).</li>
+      <li>For a hotkey: Shortcuts app, new shortcut with the action Open App set to jot, then in its details choose Add Keyboard Shortcut (for example Ctrl+Option+J).</li>
       <li>Paste a screenshot (Cmd+Ctrl+Shift+4, then Cmd+V) or type and press Enter.</li>
     </ol></details>
   </div>

@@ -36,7 +36,7 @@ try {
   // The setup page must load directly, not redirect.
   const page = await fetch(BASE + "/setup", { redirect: "manual" });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /jot setup/);
+  assert.match(await page.text(), /<h1>setup<\/h1>/);
   assert.equal((await fetch(BASE + "/", { redirect: "manual" })).status, 200);
 
   // setup-key
@@ -111,7 +111,7 @@ try {
   d.setAuthTag(ct.subarray(-16));
   const plain = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]).toString().replace(/\x02$/, "");
   // Only "buy a charger" is new and open: Someday and done dumps are excluded.
-  assert.deepEqual(JSON.parse(plain), { title: "Back tonight", body: "1 to look at" });
+  assert.deepEqual(JSON.parse(plain), { title: "back tonight", body: "1 to look at" });
   await cron();
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(received.length, 1, "not repeated the same local day");
@@ -122,7 +122,7 @@ try {
   assert.equal((await fetch(BASE + "/api/today")).status, 401);
   assert.equal((await fetch(BASE + "/today", { redirect: "manual" })).status, 200);
   let today = await getToday();
-  assert.deepEqual(today.items.map((i) => i.label), ["Sip of cold water", "Skincare", "Read today's highlights", "Morning walk"]);
+  assert.deepEqual(today.items.map((i) => i.label), ["sip of cold water", "skincare", "read today's highlights", "morning walk"]);
   assert.equal(today.digest, null);
   const digest = { day: today.day, weather: "34°F, clear", highlights: [
     { section: "News", title: "A headline", url: "https://example.com/a", why: "Why it matters" },
@@ -135,7 +135,7 @@ try {
   assert.equal((await put(DIGEST, digest)).status, 200);
   today = await getToday();
   assert.equal(today.digest.highlights.length, 2);
-  assert.equal(today.items[3].sub, "Cambridge, MA: 34°F, clear");
+  assert.equal(today.items[3].sub, "cambridge, ma: 34°F, clear");
   const check = (item, done) => post("/api/today/check", JSON.stringify({ item, done }), auth).then((r) => r.json());
   assert.equal((await post("/api/today/check", JSON.stringify({ item: "nap", done: true }), auth)).status, 400);
   await check("water", true);
@@ -158,7 +158,7 @@ try {
   const md = createDecipheriv("aes-128-gcm", Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: aes128gcm\0", 16)), Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: nonce\0", 12)));
   md.setAuthTag(mCt.subarray(-16));
   const mPlain = Buffer.concat([md.update(mCt.subarray(0, -16)), md.final()]).toString().replace(/\x02$/, "");
-  assert.deepEqual(JSON.parse(mPlain), { title: "Today", body: "Good morning. 2 to do, 2 highlights.", url: "/today" });
+  assert.deepEqual(JSON.parse(mPlain), { title: "today", body: "good morning. 2 to do, 2 highlights.", url: "/today" });
   await cron();
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(received.length, 2, "morning push not repeated the same day");

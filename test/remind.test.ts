@@ -26,8 +26,8 @@ describe("evening review timing", () => {
     expect(reviewDue(dev("Mars/Base"), Date.UTC(2026, 11, 29, 21, 5))).toBe("2026-12-29");
   });
   it("words the body from today's and due counts", () => {
-    expect(reviewBody(3, 1)).toBe("3 to look at, 1 back from Later");
-    expect(reviewBody(0, 2)).toBe("2 back from Later");
+    expect(reviewBody(3, 1)).toBe("3 to look at, 1 back from later");
+    expect(reviewBody(0, 2)).toBe("2 back from later");
   });
 
   // Intent: the push lists "today's open dumps and any due from the ladder", not every old untouched dump.

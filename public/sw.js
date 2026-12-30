@@ -1,7 +1,7 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
-  const m = e.data?.json() ?? { title: "Back tonight", body: "" };
+  const m = e.data?.json() ?? { title: "back tonight", body: "" };
   e.waitUntil(self.registration.showNotification(m.title, { body: m.body, icon: "/icon-180.png", data: { url: m.url } }));
 });
 self.addEventListener("notificationclick", (e) => {

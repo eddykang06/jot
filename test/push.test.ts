@@ -32,7 +32,7 @@ function receiver() {
 describe("web push", () => {
   it("encrypts a payload the subscriber can decrypt", async () => {
     const r = receiver();
-    const text = JSON.stringify({ title: "Back tonight", body: "3 to look at, 1 back from Later" });
+    const text = JSON.stringify({ title: "back tonight", body: "3 to look at, 1 back from later" });
     const out = await encryptPayload(r.sub, new TextEncoder().encode(text));
     expect(r.decrypt(out)).toBe(text);
   });

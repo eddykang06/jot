@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
+import jsQR from "jsqr";
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
@@ -30,6 +31,19 @@ const fake = createServer((req, res) => {
   req.on("end", () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201).end(); });
 }).listen(0);
 
+/** Reads a QR code drawn as uqr's SVG, whose modules are 10-unit squares in one path. */
+function scanQr(svg) {
+  const units = Number(/viewBox="0 0 (\d+)/.exec(svg)[1]), px = 4, size = (units / 10) * px;
+  const rgba = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (const [, x, y] of svg.matchAll(/M(\d+),(\d+)h10/g)) {
+    for (let dy = 0; dy < px; dy++) for (let dx = 0; dx < px; dx++) {
+      const i = ((Number(y) / 10) * px + dy) * size + (Number(x) / 10) * px + dx;
+      rgba.fill(0, i * 4, i * 4 + 3);
+    }
+  }
+  return jsQR(rgba, size, size)?.data;
+}
+
 try {
   for (let i = 0; ; i++) {
     try { if ((await fetch(BASE + "/api/dumps")).status === 401) break; } catch {}
@@ -51,14 +65,43 @@ try {
   assert.ok(url, `setup-link: ${sl.status} ${error}`);
   const token = new URL(url).searchParams.get("t");
   const tz = "America/New_York";
+
+  // install-signs-itself-in: the page and its manifest both start the installed app at the setup link.
+  const linked = await (await fetch(`${BASE}/setup?t=${token}`)).text();
+  assert.match(linked, new RegExp(`<link rel="manifest" href="/manifest.webmanifest\\?t=${token}">`));
+  const manifest = await (await fetch(`${BASE}/manifest.webmanifest?t=${token}`)).json();
+  assert.equal(manifest.start_url, `/setup?t=${token}`);
+  assert.equal(manifest.id, "/", "one app identity for every link");
+  assert.equal((await (await fetch(BASE + "/manifest.webmanifest")).json()).start_url, "/");
+  const peek = await fetch(`${BASE}/api/setup?t=${token}`);
+  assert.equal(peek.status, 200, "checking a link does not use it");
+  const { url: checkedUrl, qr } = await peek.json();
+  assert.equal(checkedUrl, url);
+  assert.equal(scanQr(qr), url, "the phone code opens the same link");
+  console.log("install-signs-itself-in ok");
+
   const setup = await post("/api/setup", JSON.stringify({ token, name: "e2e", tz }));
   assert.equal(setup.status, 200);
   const { key } = await setup.json();
   assert.ok(key.length >= 40);
   assert.equal((await post("/api/setup", JSON.stringify({ token, name: "again", tz }))).status, 410, "setup link is one-time");
+  assert.equal((await fetch(`${BASE}/api/setup?t=${token}`)).status, 410);
   const auth = { Authorization: `Bearer ${key}` };
   assert.equal((await fetch(BASE + "/api/dumps", { headers: { Authorization: "Bearer wrong" } })).status, 401);
   console.log("setup-key ok");
+
+  // add-a-device: a set-up device makes the next link, no admin token needed.
+  assert.equal((await post("/api/setup-link", "")).status, 401);
+  const added = await (await post("/api/setup-link", "", auth)).json();
+  assert.equal(scanQr(added.qr), added.url);
+  assert.equal(added.expires_in_minutes, 1440);
+  const second = await post("/api/setup", JSON.stringify({ token: new URL(added.url).searchParams.get("t"), name: "phone", tz }));
+  assert.equal(second.status, 200);
+  assert.notEqual((await second.json()).key, key);
+  const shortcut = await fetch(BASE + "/shortcuts/jot-this.shortcut");
+  assert.equal(shortcut.status, 200);
+  assert.equal(Buffer.from(await shortcut.arrayBuffer()).subarray(0, 4).toString(), "AEA1", "served signed");
+  console.log("add-a-device ok");
 
   // save-text-fast
   const t0 = performance.now();

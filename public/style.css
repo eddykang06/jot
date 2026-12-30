@@ -4,6 +4,7 @@
 @view-transition { navigation: auto; }
 ::view-transition-group(root) { animation-duration: 150ms; animation-timing-function: ease-out; }
 * { box-sizing: border-box; }
+[hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); transition: background-color 200ms ease-out, color 200ms ease-out; }
 main { max-width: 640px; margin: 0 auto; padding: 16px; }
 main.wide { max-width: 960px; }
@@ -39,6 +40,18 @@ code, pre { font:13px 'Source Code Pro',ui-monospace,SFMono-Regular,Menlo,Consol
 ol li { border:0; padding:6px 0; }
 details { margin:12px 0; border-top:1px solid var(--line); padding-top:8px; }
 summary { font-weight:600; cursor:pointer; }
+.muted { color:var(--mut); font-size:14px; }
+.appicon { display:block; border-radius:13px; margin-bottom:12px; }
+.steps { list-style:none; padding:0; margin:16px 0; counter-reset:step; }
+.steps li { counter-increment:step; display:flex; gap:12px; align-items:flex-start; padding:7px 0; border:0; line-height:1.9; }
+.steps li::before { content:counter(step); flex:none; width:24px; height:24px; margin-top:6px; border-radius:50%; background:var(--acc); color:var(--on-acc); display:grid; place-items:center; font-size:13px; font-weight:600; line-height:1; }
+.steps small { display:block; color:var(--mut); font-size:13px; line-height:1.4; }
+.chip { display:inline-flex; align-items:center; gap:6px; margin:0 2px; padding:1px 10px; border:1px solid var(--line); border-radius:8px; background:var(--soft); font-weight:500; white-space:nowrap; line-height:1.6; }
+.chip svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.qr { display:flex; gap:16px; align-items:center; margin:24px 0 0; }
+.qr img { width:168px; height:168px; flex:none; border-radius:12px; border:1px solid var(--line); }
+.qr figcaption { color:var(--mut); font-size:14px; }
+#home[hidden] + #backtap h2 { font-size:22px; margin-top:0; }
 .today { display:grid; gap:0 32px; }
 @media (min-width: 800px) { .today { grid-template-columns: 340px 1fr; align-items:start; } }
 .streak { color:var(--mut); font-size:14px; margin:0 0 8px; }

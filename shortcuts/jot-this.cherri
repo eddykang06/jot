@@ -1,0 +1,51 @@
+/*
+Saves what is on screen to jot, or whatever is shared to it. Double Tap in Back Tap runs it.
+jot's setup page connects it by running it once with {"jot_url", "jot_key"} as text, which it keeps in jot.json.
+*/
+#define name jot this
+#include 'actions/documents'
+#include 'actions/images'
+#include 'actions/media'
+#include 'actions/web'
+
+#define color darkgray
+#define glyph pencil
+#define inputs image, text
+#define from sharesheet
+
+@shared = "{ShortcutInput}"
+if @shared contains "jot_key" {
+    saveFile("jot.json", @shared, true)
+    showNotification("jot this and jot a thought can now save to jot.", "jot is connected")
+    stop()
+}
+
+@saved = getFile("jot.json", nil, false)
+if !@saved {
+    alert("open jot, tap setup, then connect back tap.", "jot isn't connected")
+    stop()
+}
+@config = getDictionary(@saved)
+@url = "{@config['jot_url']}/api/dumps"
+@auth = "Bearer {@config['jot_key']}"
+
+@images = getImages(ShortcutInput)
+if !@images {
+    if @shared {
+        @response = jsonRequest(@url, "POST", {"text": "{@shared}"}, {"Authorization": "{@auth}"})
+    } else {
+        @images = takeScreenshot()
+    }
+}
+if @images {
+    @jpeg = convertToJPEG(resizeImageByLongestEdge(@images, "1600"), 0.8)
+    @response = fileRequest(@url, "POST", @jpeg, {"Authorization": "{@auth}", "Content-Type": "image/jpeg"})
+}
+
+@result = getDictionary(@response)
+@error = @result['error']
+if @error {
+    alert("{@error}", "not jotted")
+} else {
+    showNotification("jotted", "jot", false)
+}

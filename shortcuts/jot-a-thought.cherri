@@ -1,0 +1,28 @@
+/*
+Asks for a line and saves it to jot. Triple Tap in Back Tap runs it.
+It reads the jot.json that connecting jot this saved.
+*/
+#define name jot a thought
+#include 'actions/documents'
+#include 'actions/web'
+
+#define color darkgray
+#define glyph pencil
+
+@saved = getFile("jot.json", nil, false)
+if !@saved {
+    alert("open jot, tap setup, then connect back tap.", "jot isn't connected")
+    stop()
+}
+@config = getDictionary(@saved)
+
+@thought = prompt("jot a thought")
+@response = jsonRequest("{@config['jot_url']}/api/dumps", "POST", {"text": "{@thought}"}, {"Authorization": "Bearer {@config['jot_key']}"})
+
+@result = getDictionary(@response)
+@error = @result['error']
+if @error {
+    alert("{@error}", "not jotted")
+} else {
+    showNotification("jotted", "jot", false)
+}

@@ -30,6 +30,11 @@ export const PER_SECTION = 3;
 export const SEEN_DAYS = 7;
 /** First cron tick at or after this local time (America/New_York) builds the day's digest. */
 export const BUILD_AT = 6 * 60 + 45;
+/**
+ * The digest's own Cron Trigger in wrangler.toml. A build Cloudflare stops for CPU then ends only its own invocation, never the pushes'.
+ * Hourly at :45 lands on BUILD_AT in both EST and EDT.
+ */
+export const DIGEST_CRON = "45 * * * *";
 export const MAX_BYTES = 256 * 1024;
 const DAY = 86_400_000;
 

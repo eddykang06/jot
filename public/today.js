@@ -25,23 +25,21 @@ function render(t) {
     const box = build("input", { type: "checkbox", checked: i.done }, []);
     box.onchange = () => toggle(i.id, box.checked);
     const text = build("span", {}, [build("b", { textContent: i.label }, [])]);
-    if (i.sub || i.link) {
-      const sub = build("small", { textContent: i.sub ?? "" }, []);
-      if (i.link) sub.append(i.sub ? " · " : "", build("a", { href: i.link, target: "_blank", rel: "noopener", textContent: "full email" }, []));
-      text.append(sub);
-    }
+    if (i.sub) text.append(build("small", { textContent: i.sub }, []));
     const li = build("li", {}, [build("label", { className: `check${i.done ? " done" : ""}` }, [box, text])]);
     li.dataset.id = i.id;
     return li;
   }));
   const hl = $("highlights");
-  if (!t.digest) hl.replaceChildren(build("li", { textContent: "today's highlights have not arrived yet." }, []));
+  if (!t.digest) hl.replaceChildren(build("li", { textContent: "today's highlights are not built yet." }, []));
   else if (!t.digest.highlights.length) hl.replaceChildren(build("li", { textContent: "no highlights today." }, []));
-  else hl.replaceChildren(...t.digest.highlights.map((h) => build("li", { className: "hl" }, [
-    build("small", { textContent: h.section }, []),
-    build("a", { href: h.url, target: "_blank", rel: "noopener", textContent: h.title }, []),
-    ...(h.why ? [build("p", { textContent: h.why }, [])] : []),
-  ])));
+  else {
+    const sections = Map.groupBy(t.digest.highlights, (h) => h.section);
+    hl.replaceChildren(...[...sections].map(([name, links]) => build("li", { className: "hl" }, [
+      build("small", { textContent: name }, []),
+      ...links.map((h) => build("a", { href: h.url, target: "_blank", rel: "noopener", textContent: h.title }, [])),
+    ])));
+  }
 }
 
 async function load(init, path = "/api/today") {

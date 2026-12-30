@@ -1,11 +1,12 @@
 import { later, isBackTonight, type Rung } from "./ladder";
 import { dueDate, reviewDue, reviewBody, reviewCounts } from "./remind";
-import { ROUTINE, buildToday, morningBody, parseDigest, todayDate, addDays, type Digest } from "./today";
+import { ROUTINE, buildToday, morningBody, todayDate, addDays, type Digest } from "./today";
+import { runDigest } from "./digest";
 import { sendPush, vapidPublicKey, b64u } from "./push";
 
 interface Env {
   DB: D1Database; ASSETS: Fetcher;
-  ADMIN_TOKEN: string; DIGEST_TOKEN: string; VAPID_JWK: string; VAPID_SUBJECT?: string;
+  ADMIN_TOKEN: string; VAPID_JWK: string; VAPID_SUBJECT?: string;
 }
 interface Device { id: number; tz: string; review_time: string; last_review_date: string | null; morning_time: string; last_morning_date: string | null }
 interface Dump extends Rung { id: number; text: string; mime: string | null; created_at: number }
@@ -92,15 +93,6 @@ async function mutate(env: Env, id: number, action: string): Promise<Response> {
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname;
   const method = req.method;
-
-  if (path === "/api/today/digest" && method === "PUT") {
-    if (!env.DIGEST_TOKEN || bearer(req) !== env.DIGEST_TOKEN) return err(401, "Unauthorized");
-    const p = parseDigest(await req.json().catch(() => null));
-    if (typeof p === "string") return err(400, p);
-    await env.DB.prepare("INSERT OR REPLACE INTO digests (day, weather, highlights, received_at) VALUES (?, ?, ?, ?)")
-      .bind(p.day, p.digest.weather, JSON.stringify(p.digest.highlights), Date.now()).run();
-    return json({ ok: true, highlights: p.digest.highlights.length });
-  }
 
   if (path === "/api/admin/setup-link" && method === "POST") {
     if (!env.ADMIN_TOKEN || bearer(req) !== env.ADMIN_TOKEN) return err(401, "Unauthorized");
@@ -215,6 +207,6 @@ export default {
     return env.ASSETS.fetch(req);
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([runReviews(env), runMornings(env)]));
+    ctx.waitUntil(Promise.all([runReviews(env), runMornings(env), runDigest(env).catch((e) => console.error("digest failed", e))]));
   },
 };

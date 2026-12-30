@@ -8,11 +8,10 @@ export const ROUTINE = [
   { id: "walk", label: "morning walk" },
 ] as const;
 export const SKINCARE_STEPS = "cleanse, moisturize, sunscreen";
-export const EMAIL_URL = "https://mail.google.com/mail/u/0/#inbox";
 /** Days, and so streaks, always follow Cambridge, MA. */
 export const TZ = "America/New_York";
 
-export interface Highlight { section: string; title: string; url: string; why?: string }
+export interface Highlight { section: string; title: string; url: string }
 export interface Digest { weather: string; highlights: Highlight[] }
 
 const count = (n: number): string => `${n} ${n === 1 ? "highlight" : "highlights"}`;
@@ -41,11 +40,9 @@ export function week(complete: Set<string>, today: string): { day: string; done:
 }
 
 export function buildToday(day: string, checked: Set<string>, complete: Set<string>, digest: Digest | null) {
-  const sub: Record<string, { sub: string; link?: string }> = {
+  const sub: Record<string, { sub: string }> = {
     skincare: { sub: SKINCARE_STEPS },
-    highlights: digest
-      ? { sub: count(digest.highlights.length), link: EMAIL_URL }
-      : { sub: "not arrived yet", link: EMAIL_URL },
+    highlights: { sub: digest ? count(digest.highlights.length) : "not built yet" },
     walk: { sub: digest?.weather ? `cambridge, ma: ${digest.weather}` : "forecast comes with the digest" },
   };
   return {
@@ -61,19 +58,4 @@ export function morningBody(todo: number, highlights: number | null): string {
   const parts = [`${todo} to do`];
   if (highlights !== null) parts.push(count(highlights));
   return `good morning. ${parts.join(", ")}.`;
-}
-
-/** Validates the digest PUT body; returns the digest and its day, or an error message. */
-export function parseDigest(b: unknown): { day: string; digest: Digest } | string {
-  const x = b as { day?: unknown; weather?: unknown; highlights?: unknown };
-  if (typeof x?.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.day)) return "day must be YYYY-MM-DD";
-  if (!Array.isArray(x.highlights) || x.highlights.length > 30) return "highlights must be a list of at most 30";
-  const highlights: Highlight[] = [];
-  for (const h of x.highlights as Record<string, unknown>[]) {
-    if (typeof h?.section !== "string" || typeof h.title !== "string" || typeof h.url !== "string") return "each highlight needs section, title and url";
-    if (!/^https?:\/\//.test(h.url)) return "highlight url must be http(s)";
-    const why = typeof h.why === "string" && h.why ? h.why.slice(0, 300) : undefined;
-    highlights.push({ section: h.section.slice(0, 60), title: h.title.slice(0, 300), url: h.url.slice(0, 2000), ...(why && { why }) });
-  }
-  return { day: x.day, digest: { weather: typeof x.weather === "string" ? x.weather.slice(0, 200) : "", highlights } };
 }

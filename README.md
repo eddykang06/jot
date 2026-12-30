@@ -32,10 +32,10 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
        daily digest ── PUT /api/today/digest (DIGEST_TOKEN)
 ```
 
-- **One screen:** a box, `+ Screenshot` and `Dump`. Paste or drop an image and it saves at once; Enter saves text. Screenshots are shrunk in the browser before upload.
+- **One screen:** a box, `+ Screenshot` and `Dump`. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
 - **Back tonight** holds new dumps and ladder dumps that came due. **Later** holds parked ones. Each has Done and Later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
-- **Today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked; days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
+- **Today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights with section, linked headline and reason. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
 - **Morning push:** 7:15 AM in the device's time zone, "Good morning. 4 to do, 4 highlights.", opening `/today`. Skipped once everything is checked.
 - **Evening review:** one push per device at its review time (9 PM, in the device's own time zone) with today's open dumps and ladder dumps due.
 
@@ -49,7 +49,7 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
 | `src/push.ts` | Web Push encryption and VAPID signing (WebCrypto only) |
 | `public/` | The app: dump page, `/today` page, CSS, service worker, manifest, `/setup` page |
 | `migrations/` | D1 schema |
-| `test/`, `scripts/e2e.mjs` | Unit tests; end-to-end run against `wrangler dev` |
+| `test/`, `scripts/e2e.mjs` | Unit tests and an end-to-end run against `wrangler dev` |
 
 ## Quick start
 
@@ -74,7 +74,7 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.worke
 
 The `/setup` page then shows the address and device key and lists the steps for iPhone (Home Screen app, Dump and Dump a thought shortcuts with Back Tap), Android (installed app and share sheet), Windows (Chrome or Edge app with a Ctrl+Alt+D shortcut) and Mac (Chrome or Safari app with a Shortcuts hotkey). Reminders are off until you tap Turn on reminders in the app.
 
-The daily digest sender fills the Today page with one call (day is the America/New_York date; `why` is optional):
+The daily digest sender fills the Today page with one call. The day is the America/New_York date, and `why` is optional:
 
 ```sh
 curl -X PUT -H "Authorization: Bearer $DIGEST_TOKEN" https://<your-worker>.workers.dev/api/today/digest \

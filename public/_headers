@@ -1,0 +1,8 @@
+# A shortcut imports under its file's name, and connect runs it by that name, so each downloads named as guide.js names it.
+/shortcuts/jot-this.shortcut
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="jot this.shortcut"
+
+/shortcuts/jot-a-thought.shortcut
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="jot a thought.shortcut"

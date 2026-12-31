@@ -44,14 +44,14 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
 
 | Path | Purpose |
 | --- | --- |
-| `src/index.ts` | Worker: JSON API, setup links and their QR codes, cron entry |
+| `src/index.ts` | Worker: JSON API, setup links, cron entry |
 | `src/ladder.ts`, `src/remind.ts` | Later ladder and push-time rules |
 | `src/today.ts` | Routine items, streak, morning push text |
 | `src/digest.ts` | Digest sources, feed parsing and the daily build |
 | `src/push.ts` | Web Push encryption and VAPID signing (WebCrypto only) |
 | `public/` | The app: capture page, `/today` page, CSS, service worker, manifest |
-| `public/setup.js`, `public/guide.js` | The `/setup` page and its drawn steps for each browser, Back Tap and hotkeys |
-| `shortcuts/`, `scripts/shortcuts.sh` | The iPhone shortcuts in [Cherri](https://cherrilang.org), signed into `public/shortcuts/` |
+| `public/setup.js`, `public/guide.js`, `public/uqr.js` | The `/setup` page, its QR codes and its drawn steps for each browser, Back Tap and hotkeys |
+| `shortcuts/`, `scripts/shortcuts.sh` | The iPhone shortcuts in [Cherri](https://cherrilang.org), signed into `public/shortcuts/` and served as downloads by `public/_headers` |
 | `migrations/` | D1 schema |
 | `test/`, `scripts/e2e.mjs` | Unit tests and an end-to-end run against `wrangler dev` |
 
@@ -91,9 +91,9 @@ The link shows only the steps the device needs, drawn the way its system shows t
 
 A computer's link also shows a code to scan, for setting up a phone.
 
-On the first open jot offers reminders, which need the Home Screen app on iPhone (iOS 16.4 or later). Then an iPhone moves on to Back Tap: one tap adds each shortcut and one more connects them to jot, so nothing is pasted. Double tap the back of the phone to jot what is on screen, or triple tap to type a thought. On a Windows PC or Mac, `setup` also shows how to give jot a hotkey.
+On the first open jot offers reminders, which need the Home Screen app on iPhone (iOS 16.4 or later). Then an iPhone moves on to Back Tap. Each shortcut downloads in Safari and opens in Shortcuts, and one more tap connects them to jot, so nothing is pasted. Double tap the back of the phone to jot what is on screen, or triple tap to type a thought. On a Windows PC or Mac, `setup` also shows how to give jot a hotkey.
 
 <p align="center">
   <img src="docs/setup-iphone.png" alt="jot's iPhone setup: tap Share, View More, Add to Home Screen, then Add" width="300">
-  <img src="docs/setup-back-tap.png" alt="jot's Back Tap setup: add both shortcuts, connect them, then pick them in Settings, Accessibility, Touch, Back Tap" width="300">
+  <img src="docs/setup-back-tap.png" alt="jot's Back Tap setup: download each shortcut in Safari and add it, connect them, then pick them in Settings, Accessibility, Touch, Back Tap" width="300">
 </p>

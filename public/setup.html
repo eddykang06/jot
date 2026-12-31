@@ -59,8 +59,10 @@ if (localStorage.getItem("qd-key") && new URLSearchParams(location.search).has("
     <h2>back tap</h2>
     <p class="muted">double tap the back of your iphone to jot what's on screen, or triple tap to type a thought.</p>
     <ol class="steps" id="backtap-steps">
-      <li><span><a id="get-this">add jot this</a>, then <span class="chip">Add Shortcut</span></span></li>
-      <li><span><a id="get-thought">add jot a thought</a>, then <span class="chip">Add Shortcut</span></span></li>
+      <li><span><a id="get-this">add jot this</a>, then <span class="chip">Download</span><small>it opens in safari.</small></span></li>
+      <li><span>tap <span class="chip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v9M8.5 13l3.5 3.5 3.5-3.5"/></svg>Downloads</span><small>the arrow in safari's address bar.</small></span></li>
+      <li><span>tap <span class="chip">jot this</span> then <span class="chip">Add Shortcut</span></span></li>
+      <li><span><a id="get-thought">add jot a thought</a> the same way<small>go back to jot first.</small></span></li>
       <li><span><a id="connect">connect them to jot</a>, then <span class="chip">Open</span><small>allow anything shortcuts asks.</small></span></li>
     </ol>
     <div class="row"><button id="done" class="primary" hidden>done</button></div>

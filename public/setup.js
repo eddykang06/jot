@@ -9,7 +9,8 @@ const api = (path, init = {}) => fetch(path, { ...init, headers: { ...init.heade
 const say = (text) => { $("status").textContent = text; };
 const show = (...ids) => { for (const s of document.querySelectorAll("main > section")) s.hidden = !ids.includes(s.id); };
 const p = platform(navigator.userAgent, navigator.maxTouchPoints);
-const qrSrc = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+// Loaded only where a code is drawn, so a phone's setup page skips it.
+const qrSrc = async (url) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent((await import("/uqr.js")).renderSVG(url, { border: 2 }))}`;
 const none = (text) => { $("why").textContent = text; show("none"); };
 const expired = () => none("this setup link was used or has expired. on a device where jot works, open setup and tap show code for a new one.");
 
@@ -46,9 +47,10 @@ const item = (s) => {
   return li;
 };
 
-// The shortcuts import from jot's own signed files, and connect hands them this device's key, so nothing is pasted.
+// Shortcuts imports from a link only on icloud.com, so each signed file downloads in Safari and opens in Shortcuts from there.
+// A Home Screen app has no downloads list, so its links open in Safari. Connect hands the shortcuts this device's key.
 function backTap(onboarding) {
-  const [jotThis, jotThought] = SHORTCUTS.map((s) => `shortcuts://import-shortcut?url=${encodeURIComponent(location.origin + s.file)}&name=${encodeURIComponent(s.name)}`);
+  const [jotThis, jotThought] = SHORTCUTS.map((s) => `${standalone ? "x-safari-" : ""}${location.origin}${s.file}`);
   $("get-this").href = jotThis;
   $("get-thought").href = jotThought;
   const config = JSON.stringify({ jot_url: location.origin, jot_key: localStorage.getItem(KEY) });
@@ -82,7 +84,7 @@ async function guide() {
   $("then").textContent = THEN[p] ?? "";
   $("steps").replaceChildren(...STEPS[p].map(item));
   if (!p.startsWith("ios") && p !== "android") {
-    $("phone").querySelector("img").src = qrSrc((await res.json()).qr);
+    $("phone").querySelector("img").src = await qrSrc((await res.json()).url);
     $("phone").hidden = false;
   }
   let prompt = null;
@@ -109,10 +111,11 @@ async function guide() {
 $("here").onclick = () => (localStorage.getItem(KEY) ? location.replace("/") : register());
 
 $("add").onclick = async () => {
-  const res = await api("/api/setup-link", { method: "POST" });
-  if (!res.ok) return say("could not make a code. try again.");
-  const { url, qr } = await res.json();
-  $("code").querySelector("img").src = qrSrc(qr);
+  const res = await api("/api/setup-link", { method: "POST" }).catch(() => null);
+  const url = res?.ok && (await res.json()).url;
+  const src = url && (await qrSrc(url).catch(() => null));
+  if (!src) return say("could not make a code. try again.");
+  $("code").querySelector("img").src = src;
   $("link").href = url;
   $("link").onclick = (e) => { if (navigator.share) { e.preventDefault(); navigator.share({ title: "jot setup", url }); } };
   $("code").hidden = false;

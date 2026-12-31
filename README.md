@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/icon-512.png" alt="jot logo" width="120">
+</p>
+
 <h1 align="center">jot</h1>
 
 <p align="center">

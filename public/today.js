@@ -47,10 +47,28 @@ async function load(init, path = "/api/today") {
   if (res.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return; }
   if (!res.ok) { $("status").textContent = "could not load today."; return; }
   $("status").textContent = "";
-  render(await res.json());
+  const t = await res.json();
+  // An answer that arrives while taps wait to send is already out of date and would undo them on screen.
+  if (!queued.size) render(t);
 }
 
-const toggle = (item, done) => load({ method: "POST", body: JSON.stringify({ item, done }) }, "/api/today/check");
+// One tick request at a time, each sent after the last one's answer, so the screen ends on the server's latest state.
+const queued = new Map();
+let sending = false;
+async function toggle(item, done) {
+  queued.set(item, done);
+  if (sending) return;
+  sending = true;
+  try {
+    while (queued.size) {
+      const [id, d] = queued.entries().next().value;
+      queued.delete(id);
+      await load({ method: "POST", body: JSON.stringify({ item: id, done: d }) }, "/api/today/check");
+    }
+  } finally {
+    sending = false;
+  }
+}
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 load();

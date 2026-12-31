@@ -21,31 +21,42 @@ async function shrink(blob, max = 1600) {
   return c.convertToBlob({ type: "image/jpeg", quality: 0.8 });
 }
 
-async function save({ text = "", image = null }) {
+// The box's draft keeps one key until it is edited or saved. Sent as Idempotency-Key, it makes a second Enter,
+// or a retry after a lost answer, save the same jot once.
+let draft = crypto.randomUUID();
+box.addEventListener("input", () => { draft = crypto.randomUUID(); });
+const sending = new Set();
+
+async function save({ text = "", image = null, key = crypto.randomUUID() }) {
+  if (sending.has(key)) return;
+  sending.add(key);
   say("saving…");
   try {
     const body = image ? await shrink(image) : text;
     const res = await api("/api/dumps", {
       method: "POST",
-      headers: image ? { "Content-Type": "image/jpeg", "X-Text": encodeURIComponent(text) } : { "Content-Type": "text/plain" },
+      headers: { "Idempotency-Key": key, ...(image ? { "Content-Type": "image/jpeg", "X-Text": encodeURIComponent(text) } : { "Content-Type": "text/plain" }) },
       body,
     });
     if (!res.ok) throw new Error((await res.json()).error);
     say("saved");
     box.value = "";
+    draft = crypto.randomUUID();
     load();
   } catch (e) {
     say(`not saved: ${e.message.toLowerCase()}`);
+  } finally {
+    sending.delete(key);
   }
 }
 
 const imageFrom = (items) => [...items].find((i) => i.type?.startsWith("image/"));
 
-$("form").addEventListener("submit", (e) => { e.preventDefault(); if (box.value.trim()) save({ text: box.value }); });
+$("form").addEventListener("submit", (e) => { e.preventDefault(); if (box.value.trim()) save({ text: box.value, key: draft }); });
 box.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) {
     e.preventDefault();
-    if (box.value.trim()) save({ text: box.value });
+    if (box.value.trim()) save({ text: box.value, key: draft });
   }
 });
 $("shot").onclick = () => $("file").click();
@@ -81,10 +92,11 @@ function render(ul, dumps) {
     for (const [label, act] of [["done", "done"], ["later", "later"]]) {
       const b = document.createElement("button"); b.textContent = label;
       b.onclick = async () => {
+        if (li.classList.contains("fold")) return;
         li.style.setProperty("--h", `${li.offsetHeight}px`);
         li.classList.add("fold");
         // Under reduced motion there is no animation, so this resolves at once.
-        await Promise.all([api(`/api/dumps/${d.id}/${act}`, { method: "POST" }), ...li.getAnimations().map((a) => a.finished)]);
+        await Promise.all([api(`/api/dumps/${d.id}/${act}`, { method: "POST", body: JSON.stringify({ rung: d.rung }) }), ...li.getAnimations().map((a) => a.finished)]);
         load();
       };
       row.append(b);

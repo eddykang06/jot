@@ -29,14 +29,14 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
                           ▲             └─ D1: jots, devices, push subscriptions,
             one long random key per device          check-offs, day's digest
                           ▲
-        feeds, weather ── built by its own hourly cron from 6:45 AM ET
+        feeds, weather ── its own cron, one source a minute from 6:45 AM ET
 ```
 
 - **One screen:** a box, `screenshot` and `jot`. A `jot` and `today` row sits at the top of every page, and `setup` and the reminder state sit in the footer. The look follows the system light or dark setting. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload. jot opens with no network, and a jot saved offline waits on the device and sends when the network returns.
 - **back tonight** holds new jots and ladder jots that came due. **later** holds parked ones. Each has `done` and `later`. A done jot's screenshot is deleted 30 days later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
 - **today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights, linked headlines grouped under section labels. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
-- **Daily digest:** a cron of its own, hourly at :45, builds it from 6:45 AM America/New_York, so a build that runs long never holds up a push. Later runs retry only if nothing was stored. Each section takes the newest unseen item of each source in turn, up to 3 links a section, and skips anything shown in the last 7 days. A source that fails is logged and skipped. Edit sources, look-backs and the 3 in `src/digest.ts`.
+- **Daily digest:** a cron of its own runs each minute from :45 to :59, so a build never holds up a push. From 6:45 AM America/New_York each run reads one source, which keeps each run's CPU time small on the free plan, and the last run writes the digest by about 7 AM. A build that stored nothing starts over the next hour. Each section takes the newest unseen item of each source in turn, up to 3 links a section, and skips anything shown in the last 7 days. A source that fails is logged and skipped. Edit sources, look-backs and the 3 in `src/digest.ts`.
 - **Morning push:** 7:15 AM in the device's time zone, "good morning. 4 to do, 4 highlights.", opening `/today`. Skipped once everything is checked.
 - **Evening review:** one push per device at its review time (9 PM, in the device's own time zone) with today's open jots and ladder jots due.
 

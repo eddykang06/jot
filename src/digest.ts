@@ -31,10 +31,11 @@ export const SEEN_DAYS = 7;
 /** First cron tick at or after this local time (America/New_York) builds the day's digest. */
 export const BUILD_AT = 6 * 60 + 45;
 /**
- * The digest's own Cron Trigger in wrangler.toml. A build Cloudflare stops for CPU then ends only its own invocation, never the pushes'.
- * Hourly at :45 lands on BUILD_AT in both EST and EDT.
+ * The digest's own Cron Trigger in wrangler.toml, every minute from :45 to :59. Its first tick lands on BUILD_AT in both EST and EDT.
+ * Each tick reads one source, which keeps each invocation's CPU time small for the Workers Free 10 ms limit.
+ * The 15 ticks fit 15 sources, so the digest is ready before the 7:15 AM push. Sources past 15 finish at the next hour's ticks.
  */
-export const DIGEST_CRON = "45 * * * *";
+export const DIGEST_CRON = "45-59 * * * *";
 export const MAX_BYTES = 256 * 1024;
 const DAY = 86_400_000;
 
@@ -171,20 +172,14 @@ export function pick(lists: Item[][], seen: Set<string>, limit: number): Item[] 
   return out;
 }
 
-/** Null when no source answered at all, so the next tick retries. */
-export async function buildDigest(now: number, seen: Set<string>, f: Fetcher = fetch, sources = SOURCES) {
-  const [weather, ...results] = await Promise.allSettled([fetchWeather(f), ...sources.map((s) => fetchSource(s, now, f))]);
-  const log = (name: string, r: PromiseSettledResult<unknown>) => r.status === "rejected" && console.error(`digest: ${name} failed`, String(r.reason));
-  log("weather", weather);
-  sources.forEach((s, i) => log(s.name, results[i]));
-  if (![weather, ...results].some((r) => r.status === "fulfilled")) return null;
-
+/** Each section's links, from the sources' stored items in list order. A source stored as null failed and is skipped. */
+function assemble(parts: Map<string, Item[] | null>, seen: Set<string>): Highlight[] {
   const highlights: Highlight[] = [];
-  for (const section of new Set(sources.map((s) => s.section))) {
-    const lists = sources.flatMap((s, i) => (s.section === section && results[i].status === "fulfilled" ? [(results[i] as PromiseFulfilledResult<Item[]>).value] : []));
+  for (const section of new Set(SOURCES.map((s) => s.section))) {
+    const lists = SOURCES.filter((s) => s.section === section).map((s) => parts.get(s.name)).filter((l): l is Item[] => !!l);
     for (const i of pick(lists, seen, PER_SECTION)) highlights.push({ section, title: i.title, url: i.url });
   }
-  return { weather: weather.status === "fulfilled" ? weather.value : "", highlights };
+  return highlights;
 }
 
 /** Titles and urls shown during the last SEEN_DAYS days. */
@@ -195,14 +190,29 @@ export async function seenKeys(db: D1Database, today: string): Promise<Set<strin
 
 export const digestDue = (now: number, hasRow: boolean): boolean => !hasRow && localClock(now, TZ).minutes >= BUILD_AT;
 
-/** Cron step: builds today's digest at the first tick from BUILD_AT with no row yet. Returns whether it stored one. */
+/**
+ * Cron step, from BUILD_AT until today's row exists. Each tick reads the next source not yet stored in digest_parts, so no invocation parses more than one feed.
+ * The tick that stores the last source adds the weather and writes the row. Returns whether it stored one.
+ */
 export async function runDigest(env: { DB: D1Database }, now = Date.now(), f: Fetcher = fetch): Promise<boolean> {
   const date = localClock(now, TZ).date;
   const row = await env.DB.prepare("SELECT 1 FROM digests WHERE day = ?").bind(date).first();
   if (!digestDue(now, !!row)) return false;
-  const d = await buildDigest(now, await seenKeys(env.DB, date), f);
-  if (!d) return false;
+  const { results } = await env.DB.prepare("SELECT source, items FROM digest_parts WHERE day = ?").bind(date).all<{ source: string; items: string | null }>();
+  const parts = new Map(results.map((r) => [r.source, r.items === null ? null : (JSON.parse(r.items) as Item[])]));
+  const todo = SOURCES.filter((s) => !parts.has(s.name));
+  if (todo.length) {
+    const s = todo[0];
+    const items = await fetchSource(s, now, f).catch((e) => (console.error(`digest: ${s.name} failed`, String(e)), null));
+    await env.DB.prepare("INSERT OR IGNORE INTO digest_parts (day, source, items) VALUES (?, ?, ?)").bind(date, s.name, items && JSON.stringify(items)).run();
+    if (todo.length > 1) return false;
+    parts.set(s.name, items);
+  }
+  const weather = await fetchWeather(f).catch((e) => (console.error("digest: weather failed", String(e)), null));
+  // Older days go too, in case a day's build never finished. With nothing answered, the next hour starts over from the first source.
+  await env.DB.prepare("DELETE FROM digest_parts WHERE day <= ?").bind(date).run();
+  if (weather === null && ![...parts.values()].some(Boolean)) return false;
   await env.DB.prepare("INSERT OR IGNORE INTO digests (day, weather, highlights, received_at) VALUES (?, ?, ?, ?)")
-    .bind(date, d.weather, JSON.stringify(d.highlights), now).run();
+    .bind(date, weather ?? "", JSON.stringify(assemble(parts, await seenKeys(env.DB, date))), now).run();
   return true;
 }

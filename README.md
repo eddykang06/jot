@@ -71,9 +71,10 @@ npm run keys | npx wrangler secret put VAPID_JWK
 openssl rand -hex 24 | tee /dev/stderr | npx wrangler secret put ADMIN_TOKEN   # keep the printed token
 npx wrangler deploy                     # creates the D1 database and KV namespace on first run
 npm run migrate
+npx wrangler secret put VAPID_SUBJECT   # a mailto: address, such as mailto:you@example.com
 ```
 
-Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare dashboard. Then make a setup link for your first device and open its `url` there:
+Then make a setup link for your first device and open its `url` there:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link

@@ -25,4 +25,4 @@ migrations_dir = "migrations"
 [[kv_namespaces]]
 binding = "IMAGES"
 
-# Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK. Variable: VAPID_SUBJECT (mailto: address).
+# Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK, VAPID_SUBJECT (mailto: address).

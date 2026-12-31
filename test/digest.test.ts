@@ -1,9 +1,10 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { BUILD_AT, DIGEST_CRON, MAX_BYTES, PER_SECTION, SOURCES, digestDue, fetchSource, fetchWeather, parseFeed, pick, runDigest, WEATHER_URL } from "../src/digest";
+import { BUILD_AT, DIGEST_CRON, MAX_BYTES, MAX_ITEMS, PER_SECTION, SOURCES, digestDue, fetchSource, fetchWeather, parseFeed, pick, runDigest, WEATHER_URL } from "../src/digest";
 
 // Fixtures are real responses saved on 2026-12-30 (feed heads trimmed to three items, bodies dropped).
+// openai.xml keeps the first 21 items as of 2026-12-31, the first 3 unchanged since 2026-12-30. yahoo-gn.xml, saved 2026-12-31, keeps the first 20 items and the newest, 40th in the feed.
 const fx = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const NOW = Date.UTC(2026, 11, 30, 12, 0); // 7:00 AM in Cambridge
 
@@ -43,6 +44,12 @@ describe("parseFeed", () => {
   it("leaves the date out of a feed that has none", () => {
     expect(parseFeed(fx("crimson.xml"))[0]).toEqual({ title: "Harvard Temporarily Disables Data Repository, Dozen Research Websites, Citing Cybersecurity Concerns", url: "http://www.thecrimson.com/article/2026/12/29/harvard-research-shutdown-cybersecurity/" });
   });
+  // Intent: parse only the items a build can use, since OpenAI's feed lists over 400 and parsing them all costs CPU.
+  it("stops after the first MAX_ITEMS items of a newest-first feed", () => {
+    const items = parseFeed(fx("openai.xml"));
+    expect(items).toHaveLength(MAX_ITEMS);
+    expect(items.at(-1)!.title).toBe("How Deutsche Telekom turns conversation into connection");
+  });
   it("skips an item cut off before its closing tag", () => {
     const xml = fx("deepmind.xml");
     const cut = xml.slice(0, xml.lastIndexOf("<item>") + 40);
@@ -58,6 +65,11 @@ describe("fetchSource", () => {
   it("looks back 7 days for personal blogs", async () => {
     expect(await fetchSource(source("sander dieleman"), Date.UTC(2026, 7, 25), stub())).toHaveLength(1);
     expect(await fetchSource(source("sander dieleman"), Date.UTC(2026, 11, 30), stub())).toHaveLength(0);
+  });
+  // Intent: only newest-first feeds stop at MAX_ITEMS, so the news sections keep their newest headlines.
+  it("reads all of a Google News feed, which lists by relevance, to find its newest item", async () => {
+    const items = await fetchSource(source("yahoo finance"), Date.UTC(2026, 11, 31, 16), stub());
+    expect(items[0].title).toBe("Anthropic stock is off to the best start of any giant US IPO since 1999");
   });
   it("drops the Google News publisher suffix from AP titles", async () => {
     const items = await fetchSource(source("ap"), NOW, stub());
@@ -161,12 +173,16 @@ describe("runDigest", () => {
     expect(await runDigest(env, tick(first + SOURCES.length - 1), f)).toBe(true);
     expect(hosts(f, from)).toEqual([]);
   });
-  it("stores nothing when every source fails, so the next hour starts over", async () => {
+  // Intent: a build where only the weather answered is not stored as the day's digest, so a later hourly run retries.
+  it("stores nothing when every source fails, even with the weather, and builds at the next hour", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { db, env } = d1();
-    for (let m = first; m <= last; m++) expect(await runDigest(env, tick(m), async () => new Response("no", { status: 429 }))).toBe(false);
+    const { db, env } = d1(), ok = stub();
+    const down = async (url: string) => (new URL(url).hostname === "api.weather.gov" ? ok(url) : new Response("no", { status: 429 }));
+    for (let m = first; m <= last; m++) expect(await runDigest(env, tick(m), down)).toBe(false);
     expect(today(db)).toBeUndefined();
     expect(parts(db)).toBe(0);
+    for (let m = first; m <= last && !today(db); m++) await runDigest(env, tick(m) + 3_600_000, ok);
+    expect(JSON.parse(today(db)!.highlights).length).toBeGreaterThan(0);
     err.mockRestore();
   });
 });

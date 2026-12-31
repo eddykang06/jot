@@ -3,7 +3,6 @@ import { dueDate, reviewDue, reviewBody, reviewCounts } from "./remind";
 import { ROUTINE, buildToday, morningBody, todayDate, addDays, type Digest } from "./today";
 import { DIGEST_CRON, runDigest } from "./digest";
 import { sendPush, vapidPublicKey, b64u } from "./push";
-import { renderSVG } from "uqr";
 
 interface Env {
   DB: D1Database; IMAGES: KVNamespace; ASSETS: Fetcher;
@@ -62,10 +61,8 @@ async function todayState(env: Env, day = todayDate(Date.now())) {
   return buildToday(day, new Set(checks.map((c) => c.item)), new Set(full.map((r) => r.day)), digest);
 }
 
-const linkFor = (origin: string, token: string) => {
-  const url = `${origin}/setup?t=${token}`;
-  return { url, qr: renderSVG(url, { border: 2 }), expires_in_minutes: LINK_TTL / 60_000 };
-};
+// The page draws the link's QR code itself: drawing it here took 12 to 30 ms of CPU, past the Workers Free limit of 10 ms.
+const linkFor = (origin: string, token: string) => ({ url: `${origin}/setup?t=${token}`, expires_in_minutes: LINK_TTL / 60_000 });
 
 async function newLink(env: Env, origin: string) {
   const token = randomToken();

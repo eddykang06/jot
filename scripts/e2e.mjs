@@ -8,6 +8,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import { chromium } from "playwright";
+import { SHORTCUTS } from "../public/guide.js";
 
 // A port the system says is free, so runs from other checkouts on the same computer cannot answer this one.
 const PORT = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
@@ -78,9 +79,7 @@ try {
   assert.equal((await (await fetch(BASE + "/manifest.webmanifest")).json()).start_url, "/");
   const peek = await fetch(`${BASE}/api/setup?t=${token}`);
   assert.equal(peek.status, 200, "checking a link does not use it");
-  const { url: checkedUrl, qr } = await peek.json();
-  assert.equal(checkedUrl, url);
-  assert.equal(scanQr(qr), url, "the phone code opens the same link");
+  assert.equal((await peek.json()).url, url);
   console.log("install-signs-itself-in ok");
 
   const setup = await post("/api/setup", JSON.stringify({ token, name: "e2e", tz }));
@@ -96,15 +95,22 @@ try {
   // add-a-device: a set-up device makes the next link, no admin token needed.
   assert.equal((await post("/api/setup-link", "")).status, 401);
   const added = await (await post("/api/setup-link", "", auth)).json();
-  assert.equal(scanQr(added.qr), added.url);
   assert.equal(added.expires_in_minutes, 1440);
   const second = await post("/api/setup", JSON.stringify({ token: new URL(added.url).searchParams.get("t"), name: "phone", tz }));
   assert.equal(second.status, 200);
   assert.notEqual((await second.json()).key, key);
-  const shortcut = await fetch(BASE + "/shortcuts/jot-this.shortcut");
-  assert.equal(shortcut.status, 200);
-  assert.equal(Buffer.from(await shortcut.arrayBuffer()).subarray(0, 4).toString(), "AEA1", "served signed");
   console.log("add-a-device ok");
+
+  // Intent (shortcut links iOS accepts): Shortcuts imports from a link only on icloud.com, so each shortcut downloads,
+  // signed and named as the shortcut it imports as, because connect runs it by that name.
+  for (const s of SHORTCUTS) {
+    const r = await fetch(BASE + s.file);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Content-Type"), "application/octet-stream");
+    assert.equal(r.headers.get("Content-Disposition"), `attachment; filename="${s.name}.shortcut"`);
+    assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString(), "AEA1", "served signed");
+  }
+  console.log("shortcut-downloads ok");
 
   // save-text-fast
   const draft = { ...auth, "Content-Type": "text/plain", "Idempotency-Key": "e2e-draft" };
@@ -275,10 +281,92 @@ try {
     assert.equal(await page.isChecked("#routine input"), false, "a tick that fails to save is undone");
     await page.reload();
     await statusIs("could not load today.");
+    console.log("offline-safe ok");
+
+    // Intent (iPhone setup, stress tested): each setup token state shows its screen, the Home Screen app signs itself in
+    // once, its add links open each signed file in Safari, and connect hands the shortcuts a key that saves jots.
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    const open = async (path, { ua = IPHONE, standalone = false, key: k } = {}) => {
+      const c = await browser.newContext({ userAgent: ua, viewport: { width: 390, height: 844 } });
+      await c.addInitScript(([sa, k]) => {
+        if (sa) Object.defineProperty(navigator, "standalone", { value: true });
+        if (k) localStorage.setItem("qd-key", k);
+      }, [standalone, k]);
+      const pg = await c.newPage();
+      pg.setDefaultTimeout(5000);
+      await pg.goto(BASE + path);
+      return pg;
+    };
+    const newToken = async () => new URL((await (await post("/api/admin/setup-link", "", { Authorization: `Bearer ${ADMIN}` })).json()).url).searchParams.get("t");
+    const says = (pg, text) => pg.waitForFunction((t) => document.getElementById("why").textContent.startsWith(t), text);
+    const USED = "this setup link was used or has expired.", NONE = "jot isn't set up on this device.";
+    const stale = await newToken();
+    execFileSync("npx", ["wrangler", "d1", "execute", "jot", "--local", "--persist-to", state, "--command", "UPDATE setup_links SET expires_at = 0 WHERE used_at IS NULL"], { stdio: "ignore" });
+    await says(await open(`/setup?t=${stale}`), USED);
+    await says(await open(`/setup?t=${token}`), USED);
+    await says(await open("/setup?t=not-a-token"), USED);
+    await says(await open("/setup"), NONE);
+    await says(await open("/setup?t="), NONE);
+    await says(await open(`/setup?t=${token}`, { standalone: true }), USED);
+    const fresh = await newToken();
+    const safari = await open(`/setup?t=${fresh}`);
+    await safari.waitForSelector("#guide:not([hidden])");
+    assert.equal(await safari.locator("#steps li").count(), 4, "Safari 26 shows its 4 Home Screen steps");
+    assert.equal(await safari.evaluate(() => localStorage.getItem("qd-key")), null, "Safari stores no key");
+    const app = await open(`/setup?t=${fresh}`, { standalone: true });
+    await app.waitForSelector("#ready:not([hidden]), #backtap:not([hidden])");
+    if (await app.isVisible("#ready")) await app.dblclick("#skip");
+    await app.waitForSelector("#backtap:not([hidden]) #done:not([hidden])");
+    assert.equal(await app.locator("#backtap-steps li").count(), 11, "a repeated tap draws the steps once");
+    const appKey = await app.evaluate(() => localStorage.getItem("qd-key"));
+    assert.equal((await fetch(`${BASE}/api/setup?t=${fresh}`)).status, 410, "the first open uses the link");
+    const adds = await app.$$eval("#get-this, #get-thought", (as) => as.map((a) => a.getAttribute("href")));
+    assert.deepEqual(adds, SHORTCUTS.map((s) => `x-safari-${BASE}${s.file}`), "a Home Screen app opens each shortcut in Safari");
+    for (const href of adds) assert.equal((await fetch(href.replace("x-safari-", ""))).headers.get("Content-Disposition")?.startsWith("attachment"), true);
+    const connect = new URL(await app.getAttribute("#connect", "href"));
+    assert.equal(`${connect.protocol}//${connect.host}`, "shortcuts://run-shortcut");
+    assert.equal(connect.searchParams.get("name"), SHORTCUTS[0].name);
+    assert.equal(connect.searchParams.get("input"), "text");
+    const config = JSON.parse(connect.searchParams.get("text"));
+    assert.deepEqual(config, { jot_url: BASE, jot_key: appKey });
+    // What jot this and jot a thought send once connected: a screenshot, and a typed thought.
+    const shortcutAuth = { Authorization: `Bearer ${config.jot_key}` };
+    assert.equal((await post("/api/dumps", img, { ...shortcutAuth, "Content-Type": "image/jpeg" })).status, 201);
+    assert.equal((await post("/api/dumps", JSON.stringify({ text: "a thought" }), { ...shortcutAuth, "Content-Type": "application/json" })).status, 201);
+    assert.equal((await post("/api/dumps", JSON.stringify({ text: "" }), { ...shortcutAuth, "Content-Type": "application/json" })).status, 400);
+    // The Home Screen app relaunches at its used setup link and goes straight to jot.
+    await app.goto(`${BASE}/setup?t=${fresh}`);
+    await app.waitForURL(`${BASE}/`);
+    await app.goto(`${BASE}/setup`);
+    await app.waitForSelector("#backtap:not([hidden])");
+    assert.equal(await app.isHidden("#done"), true);
+    const browserTab = await open("/setup", { key: appKey });
+    await browserTab.waitForSelector("#backtap:not([hidden])");
+    assert.deepEqual(await browserTab.$$eval("#get-this, #get-thought", (as) => as.map((a) => a.getAttribute("href"))),
+      SHORTCUTS.map((s) => BASE + s.file), "Safari downloads in place");
+    console.log("iphone-setup ok");
+
+    // Intent (QR codes drawn on the page): a computer's setup link and its show code each draw a code that opens the link.
+    const scanImg = async (pg, sel) => { const src = await pg.getAttribute(sel, "src"); return scanQr(decodeURIComponent(src.slice(src.indexOf(",") + 1))); };
+    const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+    const pcToken = await newToken();
+    const pc = await open(`/setup?t=${pcToken}`, { ua: DESKTOP });
+    await pc.waitForSelector("#phone:not([hidden])");
+    assert.equal(await scanImg(pc, "#phone img"), `${BASE}/setup?t=${pcToken}`, "the phone code opens the same link");
+    const shown = await open("/setup", { ua: DESKTOP, key: appKey });
+    await shown.context().setOffline(true);
+    await shown.click("#add");
+    await shown.waitForFunction(() => document.getElementById("status").textContent === "could not make a code. try again.");
+    await shown.context().setOffline(false);
+    await shown.click("#add");
+    await shown.waitForSelector("#code:not([hidden])");
+    const shownUrl = await shown.getAttribute("#link", "href");
+    assert.equal(await scanImg(shown, "#code img"), shownUrl);
+    assert.equal((await fetch(`${BASE}/api/setup?t=${new URL(shownUrl).searchParams.get("t")}`)).status, 200);
+    console.log("qr-in-page ok");
   } finally {
     await browser.close();
   }
-  console.log("offline-safe ok");
   console.log("E2E PASS");
 } finally {
   stop(); fake.close();

@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { BUILD_AT, MAX_BYTES, PER_SECTION, SOURCES, buildDigest, digestDue, fetchSource, fetchWeather, parseFeed, pick, WEATHER_URL } from "../src/digest";
+import { BUILD_AT, DIGEST_CRON, MAX_BYTES, PER_SECTION, SOURCES, digestDue, fetchSource, fetchWeather, parseFeed, pick, runDigest, WEATHER_URL } from "../src/digest";
 
 // Fixtures are real responses saved on 2026-12-30 (feed heads trimmed to three items, bodies dropped).
 const fx = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -95,26 +96,77 @@ describe("pick", () => {
   });
 });
 
-describe("buildDigest", () => {
-  it("builds the weather line and at most three links a section, from real feeds", async () => {
-    const d = (await buildDigest(NOW, new Set(), stub()))!;
-    expect(d.weather).toBe("30°F, mostly cloudy");
-    const bySection = Map.groupBy(d.highlights, (h) => h.section);
+// Vite drops the node: prefix from imports, and sqlite exists only as node:sqlite, so it loads through require.
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+type DatabaseSync = InstanceType<typeof DatabaseSync>;
+
+/** D1 stand-in: in-memory SQLite with the project's migrations applied. */
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const statement = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => statement(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => db.prepare(sql).run(...args),
+  });
+  return { db, env: { DB: { prepare: (sql: string) => statement(sql) } as unknown as D1Database } };
+}
+
+// Intent (digest over the free plan's CPU limit): no cron invocation reads more than one source, and the digest is ready before the 7:15 AM push.
+describe("runDigest", () => {
+  const [first, last] = DIGEST_CRON.split(" ")[0].split("-").map(Number);
+  const tick = (m: number) => Date.UTC(2026, 11, 30, 11, m); // 6:m AM in Cambridge
+  const hosts = (f: ReturnType<typeof stub>, from: number) => f.mock.calls.slice(from).map(([u]) => new URL(u).hostname).filter((h) => h !== "api.weather.gov");
+  const today = (db: DatabaseSync) => db.prepare("SELECT weather, highlights FROM digests WHERE day = '2026-12-30'").get() as { weather: string; highlights: string } | undefined;
+  const parts = (db: DatabaseSync) => (db.prepare("SELECT COUNT(*) AS n FROM digest_parts").get() as { n: number }).n;
+
+  it("reads one source a tick from 6:45 and writes the row by the window's last tick", async () => {
+    const { db, env } = d1(), f = stub(), read: string[][] = [];
+    for (let m = first; m <= last && !today(db); m++) {
+      const from = f.mock.calls.length;
+      await runDigest(env, tick(m), f);
+      read.push(hosts(f, from));
+    }
+    expect(read.every((h) => h.length === 1)).toBe(true);
+    expect(read.flat()).toEqual(SOURCES.map((s) => new URL(s.url).hostname));
+    const row = today(db)!;
+    expect(row.weather).toBe("30°F, mostly cloudy");
+    const bySection = Map.groupBy(JSON.parse(row.highlights) as { section: string; title: string }[], (h) => h.section);
     expect([...bySection.keys()]).toEqual(["ml research", "finance", "news", "harvard crimson"]);
     for (const links of bySection.values()) expect(links.length).toBeLessThanOrEqual(PER_SECTION);
-    expect(bySection.get("finance")!.map((h) => h.title)[0]).toMatch(/^s&p 500: /);
+    expect(bySection.get("finance")![0].title).toMatch(/^s&p 500: /);
+    expect(parts(db)).toBe(0);
+    const from = f.mock.calls.length;
+    expect(await runDigest(env, tick(last) + 3_600_000, f)).toBe(false);
+    expect(f.mock.calls.length).toBe(from);
   });
   it("skips a failing source and still builds from the rest", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const d = await buildDigest(NOW, new Set(), stub({ "www.thecrimson.com": () => new Response("no", { status: 503 }) }));
-    expect(d!.highlights.some((h) => h.section === "harvard crimson")).toBe(false);
-    expect(d!.highlights.length).toBeGreaterThan(0);
+    const { db, env } = d1(), f = stub({ "www.thecrimson.com": () => new Response("no", { status: 503 }) });
+    for (let m = first; m <= last; m++) await runDigest(env, tick(m), f);
+    const highlights = JSON.parse(today(db)!.highlights) as { section: string }[];
+    expect(highlights.some((h) => h.section === "harvard crimson")).toBe(false);
+    expect(highlights.length).toBeGreaterThan(0);
     expect(err).toHaveBeenCalledWith("digest: the crimson failed", "Error: HTTP 503");
     err.mockRestore();
   });
-  it("returns null when every source fails, so the next tick retries", async () => {
+  it("finishes the row on the next tick when the last source's tick stopped before writing it", async () => {
+    const { db, env } = d1(), f = stub();
+    for (let m = first; m < first + SOURCES.length - 1; m++) await runDigest(env, tick(m), f);
+    const s = SOURCES.at(-1)!;
+    db.prepare("INSERT INTO digest_parts (day, source, items) VALUES ('2026-12-30', ?, '[]')").run(s.name);
+    const from = f.mock.calls.length;
+    expect(await runDigest(env, tick(first + SOURCES.length - 1), f)).toBe(true);
+    expect(hosts(f, from)).toEqual([]);
+  });
+  it("stores nothing when every source fails, so the next hour starts over", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await buildDigest(NOW, new Set(), async () => new Response("no", { status: 429 }))).toBeNull();
+    const { db, env } = d1();
+    for (let m = first; m <= last; m++) expect(await runDigest(env, tick(m), async () => new Response("no", { status: 429 }))).toBe(false);
+    expect(today(db)).toBeUndefined();
+    expect(parts(db)).toBe(0);
     err.mockRestore();
   });
 });

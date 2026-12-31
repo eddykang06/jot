@@ -9,7 +9,7 @@ run_worker_first = ["/api/*", "/setup", "/manifest.webmanifest"]
 
 # Pushes every 15 minutes, and the daily digest on its own trigger (DIGEST_CRON in src/digest.ts).
 [triggers]
-crons = ["*/15 * * * *", "45 * * * *"]
+crons = ["*/15 * * * *", "45-59 * * * *"]
 
 # Workers Logs, which record each invocation's CPU time and outcome.
 [observability]

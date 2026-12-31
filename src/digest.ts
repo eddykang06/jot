@@ -3,7 +3,7 @@ import { TZ, addDays, type Highlight } from "./today";
 
 export interface Item { title: string; url: string; at?: number }
 type Kind = "rss" | "papers" | "market";
-export interface Source { section: string; name: string; kind: Kind; url: string; days?: number; strip?: string }
+export interface Source { section: string; name: string; kind: Kind; url: string; days?: number; strip?: string; items?: number }
 
 /** Edit here. Sections show in order of first appearance, and each source's items are looked at in list order. */
 export const SOURCES: Source[] = [
@@ -21,8 +21,9 @@ export const SOURCES: Source[] = [
   { section: "finance", name: "cnbc markets", kind: "rss", url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", days: 2 },
   { section: "finance", name: "federal reserve", kind: "rss", url: "https://www.federalreserve.gov/feeds/press_all.xml", days: 3 },
   // Yahoo Finance has no feed, so Google News search limited to its US markets pages stands in.
-  { section: "finance", name: "yahoo finance", kind: "rss", url: "https://news.google.com/rss/search?q=when:1d+site:finance.yahoo.com/markets&hl=en-US&gl=US&ceid=US:en", days: 2, strip: " - Yahoo Finance" },
-  { section: "news", name: "ap", kind: "rss", url: "https://news.google.com/rss/search?q=when:1d+site:apnews.com/article&hl=en-US&gl=US&ceid=US:en", days: 2, strip: " - AP News" },
+  // Google News lists up to 100 items by relevance, not date, so all of them are read to find the newest.
+  { section: "finance", name: "yahoo finance", kind: "rss", url: "https://news.google.com/rss/search?q=when:1d+site:finance.yahoo.com/markets&hl=en-US&gl=US&ceid=US:en", days: 2, strip: " - Yahoo Finance", items: 100 },
+  { section: "news", name: "ap", kind: "rss", url: "https://news.google.com/rss/search?q=when:1d+site:apnews.com/article&hl=en-US&gl=US&ceid=US:en", days: 2, strip: " - AP News", items: 100 },
   { section: "harvard crimson", name: "the crimson", kind: "rss", url: "https://www.thecrimson.com/feeds/section/news/", days: 2 },
 ];
 export const WEATHER_URL = "https://api.weather.gov/points/42.3736,-71.1097";
@@ -37,6 +38,11 @@ export const BUILD_AT = 6 * 60 + 45;
  */
 export const DIGEST_CRON = "45-59 * * * *";
 export const MAX_BYTES = 256 * 1024;
+/**
+ * Items read from the top of a feed, which lists newest first. A section shows PER_SECTION links a day, so 20 cover several days of one source.
+ * Stopping there keeps a long feed's parse CPU small: OpenAI's lists over 400 items.
+ */
+export const MAX_ITEMS = 20;
 const DAY = 86_400_000;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -77,12 +83,12 @@ function linkOf(block: string): string | undefined {
 
 const DATES = ["pubDate", "published", "dc:date", "updated"];
 
-/** Items of an RSS or Atom document, in document order. An item cut off by the read cap has no closing tag and is skipped. */
-export function parseFeed(xml: string): Item[] {
+/** The first `limit` items of an RSS or Atom document, in document order. An item cut off by the read cap has no closing tag and is skipped. */
+export function parseFeed(xml: string, limit = MAX_ITEMS): Item[] {
   const items: Item[] = [];
   const e = openTag(xml, "entry"), r = openTag(xml, "item");
   const tag = e !== -1 && (r === -1 || e < r) ? "entry" : "item", close = `</${tag}>`;
-  for (let i = tag === "entry" ? e : r; i !== -1; ) {
+  for (let i = tag === "entry" ? e : r; i !== -1 && items.length < limit; ) {
     const end = xml.indexOf(close, i);
     if (end === -1) break;
     const block = xml.slice(i, end);
@@ -141,7 +147,7 @@ export async function fetchSource(s: Source, now: number, f: Fetcher): Promise<I
     }
     return [{ title: line, url: "https://finance.yahoo.com/quote/%5EGSPC" }];
   }
-  const items = parseFeed(body).map((i) => (s.strip && i.title.endsWith(s.strip) ? { ...i, title: i.title.slice(0, -s.strip.length) } : i));
+  const items = parseFeed(body, s.items).map((i) => (s.strip && i.title.endsWith(s.strip) ? { ...i, title: i.title.slice(0, -s.strip.length) } : i));
   return fresh(items, now, s.days ?? 2);
 }
 
@@ -209,9 +215,9 @@ export async function runDigest(env: { DB: D1Database }, now = Date.now(), f: Fe
     parts.set(s.name, items);
   }
   const weather = await fetchWeather(f).catch((e) => (console.error("digest: weather failed", String(e)), null));
-  // Older days go too, in case a day's build never finished. With nothing answered, the next hour starts over from the first source.
+  // Older days go too, in case a day's build never finished. With no source answered, the next hour starts over from the first source, since weather alone is no digest.
   await env.DB.prepare("DELETE FROM digest_parts WHERE day <= ?").bind(date).run();
-  if (weather === null && ![...parts.values()].some(Boolean)) return false;
+  if (![...parts.values()].some(Boolean)) return false;
   await env.DB.prepare("INSERT OR IGNORE INTO digests (day, weather, highlights, received_at) VALUES (?, ?, ?, ?)")
     .bind(date, weather ?? "", JSON.stringify(assemble(parts, await seenKeys(env.DB, date))), now).run();
   return true;

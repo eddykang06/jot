@@ -32,7 +32,7 @@ Windows, Mac ────┼─► Cloudflare Worker ─┤                     
         feeds, weather ── built by its own hourly cron from 6:45 AM ET
 ```
 
-- **One screen:** a box, `screenshot` and `jot`. A `jot` and `today` row sits at the top of every page, and `setup` and the reminder state sit in the footer. The look follows the system light or dark setting. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload.
+- **One screen:** a box, `screenshot` and `jot`. A `jot` and `today` row sits at the top of every page, and `setup` and the reminder state sit in the footer. The look follows the system light or dark setting. Paste or drop an image and it saves at once. Enter saves text. Screenshots are shrunk in the browser before upload. jot opens with no network, and a jot saved offline waits on the device and sends when the network returns.
 - **back tonight** holds new jots and ladder jots that came due. **later** holds parked ones. Each has `done` and `later`. A done jot's screenshot is deleted 30 days later.
 - **Later ladder:** +7 days, +30 days, then Someday with no reminders.
 - **today (`/today`):** four check-offs (cold water, skincare, read the highlights, morning walk with the Cambridge forecast), a day streak and a 7-day row, then the highlights, linked headlines grouped under section labels. A day counts only when every item is checked. Days follow America/New_York. Edit the routine and skincare steps in `src/today.ts`.
@@ -75,7 +75,7 @@ Set `VAPID_SUBJECT` (a `mailto:` address) as a Worker variable in the Cloudflare
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-worker>.workers.dev/api/admin/setup-link
 ```
 
-Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`. To change the iPhone shortcuts, edit `shortcuts/` and run `scripts/shortcuts.sh` with [Cherri](https://github.com/electrikmilk/cherri) 3.0.1 on your `PATH`.
+Develop locally with `npm test`, `npm run typecheck` and `npm run e2e`. The end-to-end run also drives headless Chromium, so install it once with `npx playwright install chromium`. To change the iPhone shortcuts, edit `shortcuts/` and run `scripts/shortcuts.sh` with [Cherri](https://github.com/electrikmilk/cherri) 3.0.1 on your `PATH`.
 
 ## Set up a device
 

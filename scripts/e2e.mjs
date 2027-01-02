@@ -15,12 +15,17 @@ import { SHORTCUTS } from "../public/guide.js";
 const PORT = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
+// Stands in for northstar, so /today's redirect is followed without leaving this computer.
+const northstar = createServer((_, res) => res.writeHead(200, { "Content-Type": "text/html" }).end("northstar"));
+await new Promise((r) => northstar.listen(0, "127.0.0.1", r));
+const NORTHSTAR = `http://127.0.0.1:${northstar.address().port}/`;
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
 execSync(`npx wrangler d1 migrations apply jot --local --persist-to ${state}`, { stdio: "ignore" });
 // wrangler dev applies --var to the first Worker only, so jot runs from a copy of its config with the admin token and absolute paths.
 const root = fileURLToPath(new URL("..", import.meta.url));
 writeFileSync(join(state, "jot.toml"), readFileSync(join(root, "wrangler.toml"), "utf8")
   .replace(/^(main|directory|migrations_dir) = "(.+)"$/gm, (_, k, v) => `${k} = "${join(root, v)}"`)
+  .replace(/^NORTHSTAR_URL = .*$/m, `NORTHSTAR_URL = "${NORTHSTAR}"`)
   .replace("[vars]\n", `[vars]\nADMIN_TOKEN = "${ADMIN}"\n`));
 // northstar's stand-in is the public Worker. It reaches jot's Inbox and jot's front door through service bindings, so one run covers both.
 writeFileSync(join(state, "consumer.toml"), `name = "consumer"
@@ -229,7 +234,7 @@ try {
   for (const path of ["/today", "/today?x=1"]) {
     const r = await fetch(BASE + path, { redirect: "manual" });
     assert.equal(r.status, 302);
-    assert.equal(r.headers.get("Location"), "https://northstar.qd-964695.workers.dev/");
+    assert.equal(r.headers.get("Location"), NORTHSTAR);
   }
   for (const path of ["/api/today", "/api/today/check", "/api/push", "/api/config", "/api/me"]) {
     assert.equal((await fetch(BASE + path, { method: "POST", headers: auth, body: "{}" })).status, 404, path);
@@ -277,6 +282,11 @@ try {
     assert.deepEqual(await page.$$eval("#later li p", (ps) => ps.map((p) => p.textContent)), ["check the flight price again"]);
     assert.equal(await page.getAttribute("#plan a", "href"), "/today");
     assert.equal(await page.locator("#s-tonight, #notify, nav").count(), 0);
+    // Intent (AHD-13 jot-handoff): a device that cached /today under the old service worker still lands on northstar.
+    await page.evaluate(async () => (await caches.open("shell")).put("/today", new Response("old today page")));
+    await page.goto(BASE + "/today");
+    assert.equal(page.url(), NORTHSTAR, "a cached /today is never served");
+    assert.equal(await page.textContent("body"), "northstar");
     console.log("offline-safe ok");
 
     // Intent (iPhone setup, stress tested): each setup token state shows its screen, the Home Screen app signs itself in
@@ -364,6 +374,6 @@ try {
   }
   console.log("E2E PASS");
 } finally {
-  stop();
+  stop(); northstar.close();
 }
 process.exit(0);

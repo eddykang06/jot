@@ -19,7 +19,7 @@ if (localStorage.getItem("qd-key") && new URLSearchParams(location.search).has("
 </head>
 <body>
 <main>
-  <nav hidden><a href="/">jot</a><a href="/today">today</a></nav>
+  <nav hidden><a href="/">jot</a></nav>
 
   <section id="guide" hidden>
     <img class="appicon" src="/icon-180.png" alt="" width="56" height="56">
@@ -31,12 +31,6 @@ if (localStorage.getItem("qd-key") && new URLSearchParams(location.search).has("
       <img alt="code that opens this setup link">
       <figcaption>setting up a phone? scan this with its camera. the link works on one device.</figcaption>
     </figure>
-  </section>
-
-  <section id="ready" hidden>
-    <h1>jot is ready</h1>
-    <p>get a push at 7:15 am for today and at 9 pm with what's still open.</p>
-    <div class="row"><button id="skip">not now</button><button id="remind" class="primary">turn on reminders</button></div>
   </section>
 
   <section id="home" hidden>

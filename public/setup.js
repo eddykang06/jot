@@ -1,5 +1,4 @@
 import { platform, computer, STEPS, SHORTCUTS, BACK_TAP, HOTKEY, GLYPHS } from "/guide.js";
-import { turnOnReminders } from "/reminders.js";
 
 const KEY = "qd-key";
 const $ = (id) => document.getElementById(id);
@@ -26,19 +25,8 @@ async function register() {
   ready();
 }
 
-// After sign-in, one screen at a time: reminders, then Back Tap on an iPhone, then jot.
-const next = () => (p.startsWith("ios") ? backTap(true) : location.replace("/"));
-
-// iOS shows the permission prompt only from a tap.
-async function ready() {
-  if (!("PushManager" in window) || Notification.permission === "denied") return next();
-  if (Notification.permission === "granted") { await turnOnReminders(api).catch(console.error); return next(); }
-  show("ready");
-}
-$("remind").onclick = async () => {
-  try { await turnOnReminders(api); next(); } catch (e) { say(`reminders not on: ${e.message}`); }
-};
-$("skip").onclick = next;
+// After sign-in: Back Tap on an iPhone, then jot.
+const ready = () => (p.startsWith("ios") ? backTap(true) : location.replace("/"));
 
 const item = (s) => {
   const li = document.createElement("li");

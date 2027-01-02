@@ -1,10 +1,11 @@
 // End-to-end run against `wrangler dev` with a local D1: node scripts/e2e.mjs
 import { spawn, execSync, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { webcrypto as c, createECDH, hkdfSync, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import { chromium } from "playwright";
@@ -13,27 +14,29 @@ import { SHORTCUTS } from "../public/guide.js";
 // A port the system says is free, so runs from other checkouts on the same computer cannot answer this one.
 const PORT = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const BASE = `http://127.0.0.1:${PORT}`, ADMIN = "admin-" + randomBytes(8).toString("hex");
-const jwk = JSON.stringify(await c.subtle.exportKey("jwk", (await c.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])).privateKey));
 // Everything runs in a temporary folder and passes values as flags, so a developer's .dev.vars and local D1 stay untouched.
 const state = mkdtempSync(join(tmpdir(), "qd-e2e-"));
-const vars = ["--var", `ADMIN_TOKEN:${ADMIN}`, "--var", `VAPID_JWK:${jwk}`, "--var", "VAPID_SUBJECT:mailto:test@example.com"];
 execSync(`npx wrangler d1 migrations apply jot --local --persist-to ${state}`, { stdio: "ignore" });
-// A row for today keeps the cron from building a digest from live feeds, so this run stays offline.
-const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format();
-const seeded = [{ section: "news", title: "A headline", url: "https://example.com/a" }, { section: "finance", title: "Another", url: "https://example.com/b" }];
-execFileSync("npx", ["wrangler", "d1", "execute", "jot", "--local", "--persist-to", state, "--command",
-  `INSERT INTO digests (day, weather, highlights, received_at) VALUES ('${day}', '34°F, clear', '${JSON.stringify(seeded)}', 0)`], { stdio: "ignore" });
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--persist-to", state, ...vars], { stdio: "ignore", detached: true });
+// wrangler dev applies --var to the first Worker only, so jot runs from a copy of its config with the admin token and absolute paths.
+const root = fileURLToPath(new URL("..", import.meta.url));
+writeFileSync(join(state, "jot.toml"), readFileSync(join(root, "wrangler.toml"), "utf8")
+  .replace(/^(main|directory|migrations_dir) = "(.+)"$/gm, (_, k, v) => `${k} = "${join(root, v)}"`)
+  .replace("[vars]\n", `[vars]\nADMIN_TOKEN = "${ADMIN}"\n`));
+// northstar's stand-in is the public Worker. It reaches jot's Inbox and jot's front door through service bindings, so one run covers both.
+writeFileSync(join(state, "consumer.toml"), `name = "consumer"
+main = "${fileURLToPath(new URL("./e2e-consumer.mjs", import.meta.url))}"
+compatibility_date = "2025-01-01"
+[[services]]
+binding = "JOT"
+service = "jot"
+entrypoint = "Inbox"
+[[services]]
+binding = "JOT_HTTP"
+service = "jot"
+`);
+const dev = spawn("npx", ["wrangler", "dev", "-c", join(state, "consumer.toml"), "-c", join(state, "jot.toml"), "--port", String(PORT), "--persist-to", state,], { stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); };
 process.on("exit", stop);
-
-// Stand-in push service: records each push it receives.
-const received = [];
-const fake = createServer((req, res) => {
-  const chunks = [];
-  req.on("data", (d) => chunks.push(d));
-  req.on("end", () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201).end(); });
-}).listen(0);
 
 /** Reads a QR code drawn as uqr's SVG, whose modules are 10-unit squares in one path. */
 function scanQr(svg) {
@@ -147,8 +150,7 @@ try {
   };
   assert.equal(expiresIn(imgId), undefined, "an open jot keeps its screenshot");
   let list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
-  assert.equal(list.tonight.length, 2);
-  assert.equal(list.later.length, 0);
+  assert.equal(list.later.length, 0, "new jots are on northstar's plan, not in the page's later list");
 
   // ladder + done: later names the rung the jot was on when tapped
   const later = (id, rung) => post(`/api/dumps/${id}/later`, JSON.stringify({ rung }), auth);
@@ -167,78 +169,72 @@ try {
   // Intent (double taps act once): later from a stale tab or another device cannot reopen a done jot.
   assert.equal((await later(imgId, 0)).status, 409);
   list = await (await fetch(BASE + "/api/dumps", { headers: auth })).json();
-  assert.equal(list.tonight.length, 0);
+  assert.equal(list.later.length, 1);
   // Intent (done jots stop filling storage): a done jot's screenshot goes 30 days later.
   const left = expiresIn(imgId);
   assert.ok(Math.abs(left - 30 * 86400) < 120, `done screenshot expires in ${left} s`);
   console.log("ladder and done ok");
 
-  // evening-review: one push at the device's review time, decryptable, not repeated
-  await post("/api/dumps", "buy a charger", { ...auth, "Content-Type": "text/plain" });
-  const ecdh = createECDH("prime256v1"), pub = ecdh.generateKeys(), authSecret = randomBytes(16);
-  const b64u = (b) => Buffer.from(b).toString("base64url");
-  await post("/api/push", JSON.stringify({ endpoint: `http://127.0.0.1:${fake.address().port}/push/1`, keys: { p256dh: b64u(pub), auth: b64u(authSecret) } }), auth);
-  const hm = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
-  // Park the other push 12 hours away so the wall clock cannot make it fire in this check.
-  const opposite = (t) => `${String((Number(t.slice(0, 2)) + 12) % 24).padStart(2, "0")}${t.slice(2)}`;
-  await post("/api/me", JSON.stringify({ tz, review_time: hm, morning_time: opposite(hm) }), auth);
-  const cron = () => fetch(`${BASE}/__scheduled?cron=*/15+*+*+*+*`);
-  await cron();
-  for (let i = 0; i < 20 && !received.length; i++) await new Promise((r) => setTimeout(r, 250));
-  assert.equal(received.length, 1, "one push at review time");
-  assert.match(received[0].headers.authorization, /^vapid t=.+, k=.+$/);
-  const m = received[0].body, asPub = m.subarray(21, 21 + m[20]), ct = m.subarray(21 + m[20]), salt = m.subarray(0, 16);
-  const ikm = Buffer.from(hkdfSync("sha256", ecdh.computeSecret(asPub), authSecret, Buffer.concat([Buffer.from("WebPush: info\0"), pub, asPub]), 32));
-  const d = createDecipheriv("aes-128-gcm", Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: aes128gcm\0", 16)), Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: nonce\0", 12)));
-  d.setAuthTag(ct.subarray(-16));
-  const plain = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]).toString().replace(/\x02$/, "");
-  // Only "buy a charger" is new and open: Someday and done dumps are excluded.
-  assert.deepEqual(JSON.parse(plain), { title: "back tonight", body: "1 to look at" });
-  await cron();
-  await new Promise((r) => setTimeout(r, 1000));
-  assert.equal(received.length, 1, "not repeated the same local day");
-  console.log("evening-review ok:", plain);
+  // Intent (AHD-13 jot-handoff): northstar lists, moves and reads jots through the Inbox service binding, with the
+  // America/New_York day of each, and the public Worker has no route to those calls.
+  const rpc = (call, ...args) => post(`/rpc/${call}`, JSON.stringify(args)).then((r) => (call === "image" ? r : r.json()));
+  const ny = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(ms);
+  const { id: chargerId } = await (await post("/api/dumps", "buy a charger", { ...auth, "Content-Type": "text/plain" })).json();
+  const { id: boardingId } = await (await post("/api/dumps", img, { ...auth, "Content-Type": "image/png", "X-Text": encodeURIComponent("boarding pass"), "Idempotency-Key": "e2e-boarding" })).json();
+  const shape = (l) => l.map((j) => [j.text, j.has_image, j.status, j.rung, j.day]).sort();
+  const today = ny(Date.now());
+  assert.deepEqual(shape(await rpc("list")), [
+    ["boarding pass", true, "open", 0, today],
+    ["buy a charger", false, "open", 0, today],
+    ["check the flight price again", false, "someday", 3, null],
+  ], "open jots only: the done screenshot is left out, someday has no day");
+  const [boarding] = (await rpc("list")).filter((j) => j.id === boardingId);
+  assert.equal(typeof boarding.created_at, "number");
+  assert.equal(boarding.due_at, null);
 
-  // today-page: check-offs, streak, digest shown, morning push
-  const getToday = async () => (await fetch(BASE + "/api/today", { headers: auth })).json();
-  assert.equal((await fetch(BASE + "/api/today")).status, 401);
-  assert.equal((await fetch(BASE + "/today", { redirect: "manual" })).status, 200);
-  let today = await getToday();
-  assert.deepEqual(today.items.map((i) => i.label), ["sip of cold water", "skincare", "read today's highlights", "morning walk"]);
-  assert.deepEqual(today.digest, { weather: "34°F, clear", highlights: seeded });
-  assert.equal(today.items[2].sub, "2 highlights");
-  assert.equal(today.items[3].sub, "cambridge, ma: 34°F, clear");
-  assert.equal((await fetch(BASE + "/api/today/digest", { method: "PUT", headers: auth, body: "{}" })).status, 404, "no endpoint takes a digest");
-  const check = (item, done) => post("/api/today/check", JSON.stringify({ item, done }), auth).then((r) => r.json());
-  assert.equal((await post("/api/today/check", JSON.stringify({ item: "nap", done: true }), auth)).status, 400);
-  await check("water", true);
-  await check("water", false);
-  for (const id of ["water", "skincare", "highlights"]) today = await check(id, true);
-  assert.equal(today.streak, 0, "three of four does not count");
-  today = await check("walk", true);
-  assert.equal(today.streak, 1);
-  assert.equal(today.week.at(-1).done, true);
+  assert.equal(await rpc("later", chargerId, 0), "ok");
+  assert.equal(await rpc("later", chargerId, 0), "moved", "a second later from the same rung changes nothing");
+  assert.equal(await rpc("later", 999_999, 0), "missing");
+  const [parked] = (await rpc("list")).filter((j) => j.id === chargerId);
+  assert.equal(parked.rung, 1);
+  assert.ok(Math.abs(parked.due_at - (Date.now() + 7 * 86400e3)) < 60e3);
+  assert.equal(parked.day, ny(parked.due_at), "a laddered jot belongs to its due day");
 
-  // morning-push: 7:15 body names what is left and opens /today
-  await check("walk", false);
-  await check("water", false);
-  await post("/api/me", JSON.stringify({ tz, review_time: opposite(hm), morning_time: hm }), auth);
-  await cron();
-  for (let i = 0; i < 20 && received.length < 2; i++) await new Promise((r) => setTimeout(r, 250));
-  assert.equal(received.length, 2, "one morning push");
-  const mm = received[1].body, mAs = mm.subarray(21, 21 + mm[20]), mCt = mm.subarray(21 + mm[20]), mSalt = mm.subarray(0, 16);
-  const mIkm = Buffer.from(hkdfSync("sha256", ecdh.computeSecret(mAs), authSecret, Buffer.concat([Buffer.from("WebPush: info\0"), pub, mAs]), 32));
-  const md = createDecipheriv("aes-128-gcm", Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: aes128gcm\0", 16)), Buffer.from(hkdfSync("sha256", mIkm, mSalt, "Content-Encoding: nonce\0", 12)));
-  md.setAuthTag(mCt.subarray(-16));
-  const mPlain = Buffer.concat([md.update(mCt.subarray(0, -16)), md.final()]).toString().replace(/\x02$/, "");
-  assert.deepEqual(JSON.parse(mPlain), { title: "today", body: "good morning. 2 to do, 2 highlights.", url: "/today" });
-  await cron();
-  await new Promise((r) => setTimeout(r, 1000));
-  assert.equal(received.length, 2, "morning push not repeated the same day");
-  console.log("today-page ok:", mPlain);
+  const shown = await rpc("image", boardingId);
+  assert.equal(shown.headers.get("Content-Type"), "image/png");
+  assert.ok(Buffer.from(await shown.arrayBuffer()).equals(img), "the screenshot streams back byte for byte");
+  assert.equal(await (await rpc("image", chargerId)).text(), "null", "a jot without a screenshot has no image");
 
-  // Intent (keep jots and ticks safe when the network fails), in headless Chromium: jot opens offline, a jot saved
-  // offline sends when the network returns, a refused share stays in the box, and a tick that fails to save is undone.
+  assert.equal(await rpc("done", chargerId), "ok");
+  assert.equal(await rpc("done", boardingId), "ok");
+  assert.equal(await rpc("done", 999_999), "missing");
+  assert.equal(await rpc("later", boardingId, 0), "moved", "later cannot reopen a done jot");
+  assert.deepEqual(shape(await rpc("list")), [["check the flight price again", false, "someday", 3, null]]);
+  const kept = expiresIn(boardingId);
+  assert.ok(Math.abs(kept - 30 * 86400) < 120, `done screenshot expires in ${kept} s`);
+  assert.match((await rpc("done", "1; DROP TABLE dumps")).error, /integer/, "a bad id is refused before any write");
+  console.log("inbox ok");
+
+  // Intent (AHD-13 jot-handoff): the Inbox is reachable only through the binding, never over the internet.
+  for (const path of ["/inbox", "/list", "/api/inbox", "/api/inbox/list"]) {
+    for (const headers of [{}, auth]) {
+      const r = await fetch(BASE + path, { method: "POST", headers, body: "[]" });
+      assert.ok([401, 404].includes(r.status), `${path} answered ${r.status}`);
+    }
+  }
+  console.log("inbox-private ok");
+
+  // Intent (AHD-13 jot-handoff): /today goes to northstar, and jot keeps no routine, digest or check-off API.
+  for (const path of ["/today", "/today?x=1"]) {
+    const r = await fetch(BASE + path, { redirect: "manual" });
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get("Location"), "https://northstar.qd-964695.workers.dev/");
+  }
+  for (const path of ["/api/today", "/api/today/check", "/api/push", "/api/config", "/api/me"]) {
+    assert.equal((await fetch(BASE + path, { method: "POST", headers: auth, body: "{}" })).status, 404, path);
+  }
+  console.log("today-retired ok");
+
   const browser = await chromium.launch();
   try {
     const ctx = await browser.newContext();
@@ -246,7 +242,7 @@ try {
     const page = await ctx.newPage();
     page.setDefaultTimeout(5000);
     const statusIs = (text) => page.waitForFunction((t) => document.getElementById("status").textContent === t, text);
-    const texts = async () => { const l = await (await fetch(BASE + "/api/dumps", { headers: auth })).json(); return [...l.tonight, ...l.later].map((x) => x.text); };
+    const texts = async () => { return (await rpc("list")).map((x) => x.text); };
     await page.goto(BASE + "/");
     await page.evaluate(() => navigator.serviceWorker.ready);
     await ctx.setOffline(true);
@@ -273,14 +269,13 @@ try {
     await statusIs("not saved: service unavailable");
     assert.equal(await page.inputValue("#box"), "a shared link\nhttps://example.com", "a refused share stays in the box");
     await page.unroute("**/api/dumps");
-    await page.goto(BASE + "/today");
-    await page.waitForSelector("#routine input");
-    await ctx.setOffline(true);
-    await page.click("#routine input");
-    await statusIs("not saved. try again.");
-    assert.equal(await page.isChecked("#routine input"), false, "a tick that fails to save is undone");
-    await page.reload();
-    await statusIs("could not load today.");
+    // Intent (AHD-13 jot-handoff): the page keeps its box and later list, with one line to northstar's plan where
+    // "back tonight" was, and no reminders or today link.
+    await page.goto(BASE + "/");
+    await page.waitForSelector("#later li");
+    assert.deepEqual(await page.$$eval("#later li p", (ps) => ps.map((p) => p.textContent)), ["check the flight price again"]);
+    assert.equal(await page.getAttribute("#plan a", "href"), "/today");
+    assert.equal(await page.locator("#s-tonight, #notify, nav").count(), 0);
     console.log("offline-safe ok");
 
     // Intent (iPhone setup, stress tested): each setup token state shows its screen, the Home Screen app signs itself in
@@ -314,9 +309,8 @@ try {
     assert.equal(await safari.locator("#steps li").count(), 4, "Safari 26 shows its 4 Home Screen steps");
     assert.equal(await safari.evaluate(() => localStorage.getItem("qd-key")), null, "Safari stores no key");
     const app = await open(`/setup?t=${fresh}`, { standalone: true });
-    await app.waitForSelector("#ready:not([hidden]), #backtap:not([hidden])");
-    if (await app.isVisible("#ready")) await app.dblclick("#skip");
     await app.waitForSelector("#backtap:not([hidden]) #done:not([hidden])");
+    assert.equal(await app.locator("#ready").count(), 0, "setup has no reminders step");
     assert.equal(await app.locator("#backtap-steps li").count(), 11, "a repeated tap draws the steps once");
     const appKey = await app.evaluate(() => localStorage.getItem("qd-key"));
     assert.equal((await fetch(`${BASE}/api/setup?t=${fresh}`)).status, 410, "the first open uses the link");
@@ -369,6 +363,6 @@ try {
   }
   console.log("E2E PASS");
 } finally {
-  stop(); fake.close();
+  stop();
 }
 process.exit(0);

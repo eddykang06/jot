@@ -1,5 +1,3 @@
-import { turnOnReminders } from "/reminders.js";
-
 const KEY = "qd-key";
 const $ = (id) => document.getElementById(id);
 const box = $("box"), statusEl = $("status");
@@ -131,30 +129,10 @@ async function load() {
   const res = await api("/api/dumps").catch(() => null);
   if (!res) return offline();
   if (res.status === 401) { localStorage.removeItem(KEY); location.replace("/setup"); return; }
-  const { tonight, later } = await res.json();
-  render($("tonight"), tonight);
+  const { later } = await res.json();
   render($("later"), later);
-  seen = new Set([...tonight, ...later].map((d) => d.id));
+  seen = new Set(later.map((d) => d.id));
 }
-
-const notify = $("notify");
-const showOn = (time) => { notify.replaceWith(Object.assign(document.createElement("span"), { textContent: `reminders at ${time}` })); };
-
-notify.onclick = async () => {
-  try {
-    showOn(await turnOnReminders(api));
-  } catch (e) {
-    console.error(e);
-    say(`reminders not on: ${e.message}`);
-  }
-};
-
-// Show the state that applies now: a device that already subscribed sees its review time.
-navigator.serviceWorker?.ready.then(async (reg) => {
-  if (!(await reg.pushManager?.getSubscription())) return;
-  const res = await api("/api/config");
-  if (res.ok) showOn((await res.json()).review_time);
-});
 
 // Android share sheet: text shared to the installed app arrives as query parameters.
 const shared = new URLSearchParams(location.search);

@@ -5,11 +5,15 @@ compatibility_date = "2025-01-01"
 [assets]
 directory = "public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/setup", "/manifest.webmanifest"]
+run_worker_first = ["/api/*", "/setup", "/today", "/manifest.webmanifest"]
 
-# Pushes every 15 minutes, and the daily digest on its own trigger (DIGEST_CRON in src/digest.ts).
+# An empty crons list makes deploy remove the schedules an earlier version set. jot runs no cron.
 [triggers]
-crons = ["*/15 * * * *", "45-59 * * * *"]
+crons = []
+
+# /today and the links to it go here. northstar holds the daily plan, and reads jots through the Inbox entrypoint in src/inbox.ts.
+[vars]
+NORTHSTAR_URL = "https://northstar.qd-964695.workers.dev"
 
 # Workers Logs, which record each invocation's CPU time and outcome.
 [observability]
@@ -25,4 +29,4 @@ migrations_dir = "migrations"
 [[kv_namespaces]]
 binding = "IMAGES"
 
-# Secrets (wrangler secret put): ADMIN_TOKEN, VAPID_JWK, VAPID_SUBJECT (mailto: address).
+# Secret (wrangler secret put): ADMIN_TOKEN.

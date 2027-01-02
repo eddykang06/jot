@@ -9,7 +9,7 @@ export function later(now: number, rung: number): Rung {
   return { status: "someday", rung: 3, due_at: null };
 }
 
-/** An open dump belongs to "Back tonight" when new or when its ladder date has arrived. */
+/** An open dump is on northstar's plan, not in the page's later list, when new or when its ladder date has arrived. */
 export function isBackTonight(d: Rung, now: number): boolean {
   return d.status === "open" && (d.rung === 0 || (d.due_at !== null && d.due_at <= now));
 }

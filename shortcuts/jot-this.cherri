@@ -15,8 +15,15 @@ jot's setup page connects it by running it once with {"jot_url", "jot_key"} as t
 
 @shared = "{ShortcutInput}"
 if @shared contains "jot_key" {
-    saveFile("jot.json", @shared, true)
-    showNotification("jot this and jot a thought can now save to jot.", "jot is connected")
+    // Save File picks its own extension for plain text and would write jot.txt, so the name is set first.
+    @named = setName(@shared, "jot.json", true)
+    saveFile("jot.json", @named, true)
+    @check = getFile("jot.json", nil, false)
+    if @check {
+        showNotification("jot this and jot a thought can now save to jot.", "jot is connected")
+    } else {
+        alert("open jot, tap setup, then connect back tap again.", "the connection did not save")
+    }
     stop()
 }
 

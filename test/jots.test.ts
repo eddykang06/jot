@@ -18,7 +18,7 @@ describe("dayFor", () => {
   });
 });
 
-// Intent (AHD-13 jot-handoff): northstar can reach only these four calls, and a bad argument fails before any write.
+// Intent (AHD-13 jot-handoff): a bad argument to an Inbox call fails before any write.
 describe("Inbox", () => {
   it("rejects a non-integer id before touching the database", () => {
     const inbox = new Inbox({} as never, {} as never);

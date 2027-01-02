@@ -207,6 +207,7 @@ try {
 
   assert.equal(await rpc("done", chargerId), "ok");
   assert.equal(await rpc("done", boardingId), "ok");
+  assert.equal(await rpc("done", boardingId), "moved", "a second done changes nothing");
   assert.equal(await rpc("done", 999_999), "missing");
   assert.equal(await rpc("later", boardingId, 0), "moved", "later cannot reopen a done jot");
   assert.deepEqual(shape(await rpc("list")), [["check the flight price again", false, "someday", 3, null]]);
@@ -269,8 +270,8 @@ try {
     await statusIs("not saved: service unavailable");
     assert.equal(await page.inputValue("#box"), "a shared link\nhttps://example.com", "a refused share stays in the box");
     await page.unroute("**/api/dumps");
-    // Intent (AHD-13 jot-handoff): the page keeps its box and later list, with one line to northstar's plan where
-    // "back tonight" was, and no reminders or today link.
+    // Intent (AHD-13 jot-handoff): the page keeps its box and later list, with one line to northstar's plan,
+    // and no reminders or today link.
     await page.goto(BASE + "/");
     await page.waitForSelector("#later li");
     assert.deepEqual(await page.$$eval("#later li p", (ps) => ps.map((p) => p.textContent)), ["check the flight price again"]);
